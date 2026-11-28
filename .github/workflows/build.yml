@@ -30,7 +30,10 @@ jobs:
           for f in app/build/shots/*.png; do
             [ -e "$f" ] || { echo "no screenshots"; break; }
             n=$(basename "$f" .png); i=0
-            base64 -w0 "$f" | fold -w 30000 | while read -r part; do echo "SHOT $n $i $part"; i=$((i+1)); done
+            # The trailing echo: without a final newline, read would drop the last part.
+            { base64 -w0 "$f" | fold -w 30000; echo; } | while read -r part; do
+              [ -n "$part" ] && echo "SHOT $n $i $part"; i=$((i+1))
+            done
           done
 
       - uses: actions/upload-artifact@v4
