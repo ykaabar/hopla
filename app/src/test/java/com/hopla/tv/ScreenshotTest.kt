@@ -1,0 +1,133 @@
+package com.hopla.tv
+
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.test.core.app.ApplicationProvider
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/**
+ * Pictures of every screen at TV size (960x540 dp), with a made-up household's playlist. Not a check: CI prints
+ * them in its log so the screens can be looked at without a Fire TV. Run: ./gradlew testDebugUnitTest --tests '*ScreenshotTest*'
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w960dp-h540dp-land-hdpi")
+class ScreenshotTest {
+    @get:Rule val rule = createComposeRule()
+
+    private val context: Context get() = ApplicationProvider.getApplicationContext()
+    private val prefs get() = context.getSharedPreferences("shots", Context.MODE_PRIVATE)
+    private val now = System.currentTimeMillis()
+    private val hour = 3_600_000L
+
+    private val channels = listOf(
+        "France 2" to "France", "France 3" to "France", "Arte" to "France", "TV5 Monde" to "France", "M6" to "France",
+        "France Info" to "Info", "LCI" to "Info", "Euronews" to "Info",
+        "Alsace 20" to "Régions", "Mosaik Cristal" to "Régions", "BFM Alsace" to "Régions",
+        "L'Équipe" to "Sport", "Eurosport 1" to "Sport", "beIN Sports 1" to "Sport",
+        "Gulli" to "Enfants", "Piwi+" to "Enfants", "Canal J" to "Enfants",
+        "Late Night" to "XXX | ADULTES",
+    ).mapIndexed { i, (n, g) -> Channel(n, g, "http://127.0.0.1:9/live/$i.ts", "", "ch$i") }
+
+    private val movies = listOf(
+        "Le Grand Voyage", "Les Vendanges", "La Route des Crêtes", "Nuit à Colmar", "Le Dernier Hiver", "Brume sur le Rhin",
+        "Les Cigognes", "Retour à Riquewihr", "Un été à Kaysersberg", "La Petite Venise", "L'Horloger", "Mont Sainte-Odile",
+    ).mapIndexed { i, n ->
+        Movie("$i", "FR - $n (${2015 + i % 10})", if (i % 3 == 0) "Comédie" else if (i % 3 == 1) "Drame" else "Policier", "",
+            "http://127.0.0.1:9/movie/$i.mkv", now - i * 86_400_000L, "${6 + i % 4}.${i % 10}", 2015 + i % 10)
+    }
+
+    private val shows = listOf("Les Winstub", "Strasbourg Police", "Le Vignoble").mapIndexed { i, n ->
+        Show("$i", n, "Séries FR", "", "Une série au cœur de l'Alsace.", "7.5", now - i * 86_400_000L, 2022)
+    }
+
+    private val catalog = Catalog(channels, movies, shows)
+    private val epg = Epg(channels.associate { ch ->
+        ch.epgId to listOf(
+            Programme(now - hour / 2, now + hour / 2, "Le journal de ${ch.name}", "Les nouvelles du jour."),
+            Programme(now + hour / 2, now + 2 * hour, "Soirée spéciale", ""),
+        )
+    })
+    private val nav get() = Nav(Section.HOME, listOf(Section.HOME, Section.LIVE, Section.MOVIES, Section.SHOWS), go = {}, settings = {},
+        account = Account(now + 5 * 86_400_000L, 2, false))
+
+    @OptIn(ExperimentalTestApi::class)
+    private fun shot(name: String, keys: List<Key> = emptyList(), content: @Composable () -> Unit) {
+        rule.mainClock.autoAdvance = false
+        rule.setContent { Box(Modifier.fillMaxSize().background(Hopla.Ground)) { content() } }
+        rule.mainClock.advanceTimeBy(1_500)
+        keys.forEach { k ->
+            rule.onRoot().performKeyInput { pressKey(k) }
+            rule.mainClock.advanceTimeBy(600)
+        }
+        rule.mainClock.advanceTimeBy(1_000)
+        File("build/shots").mkdirs()
+        rule.onRoot().captureRoboImage("build/shots/$name.png")
+    }
+
+    private fun player() = ExoPlayer.Builder(context).build()
+
+    @Test fun home() = shot("01-accueil") {
+        val v = catalog.visible(GroupFilter())
+        HomeScreen(player(), v, History(prefs), v.live.withIndex().associate { it.value to it.index + 1 }, epg, now, PreviewSound.OFF, nav,
+            onChannel = {}, onPlay = {}, onMovie = {}, onShow = {})
+    }
+
+    @Test fun homeMenu() = shot("02-accueil-menu", listOf(Key.DirectionLeft)) {
+        val v = catalog.visible(GroupFilter())
+        HomeScreen(player(), v, History(prefs), v.live.withIndex().associate { it.value to it.index + 1 }, epg, now, PreviewSound.OFF, nav,
+            onChannel = {}, onPlay = {}, onMovie = {}, onShow = {})
+    }
+
+    @Test fun live() = shot("03-direct", listOf(Key.DirectionCenter)) {
+        LiveScreen(player(), catalog.visible(GroupFilter()).live, prefs, History(prefs), epg, now, PreviewSound.OFF, null, nav)
+    }
+
+    @Test fun films() = shot("04-films") {
+        val tiles = movies.map { Tile("m:${it.id}", it.name, it.group, it.poster, it.added, it.rating.toDouble(), it.year) }
+        VodHub(tiles, tiles.take(2).map { it.copy(progress = 0.4f) }, prefs, History(prefs), "gm:", "sortMovies", "Rechercher un film",
+            spotOf = { Spot("", "Un voyage à travers l'Alsace, de Strasbourg à Mulhouse.", "Comédie", "1 h 52") }, nav = nav) {}
+    }
+
+    @Test fun movie() = shot("05-film") {
+        MovieDetail(movies[0], Source("http://127.0.0.1:9/player_api.php?username=a&password=b", context.cacheDir), History(prefs)) { _, _ -> }
+    }
+
+    @Test fun categories() = shot("06-categories") { CategoriesScreen(catalog, prefs, GroupFilter()) {} }
+
+    @Test fun pin() = shot("07-code") {
+        prefs.setPin("1234")
+        CategoriesScreen(catalog, prefs, GroupFilter()) {}
+    }
+
+    @Test fun setup() = shot("08-connexion") { SetupScreen("", {}, null, PreviewSound.OFF, {}) {} }
+
+    @Test fun settings() = shot("09-parametres") {
+        SetupScreen("http://panel.tv:8080/player_api.php?username=famille&password=secret", {}, null, PreviewSound.DELAYED, {},
+            account = Account(now + 40 * 86_400_000L, 2, false)) {}
+    }
+
+    @Test fun problem() = shot("10-probleme") {
+        Problem("Serveur introuvable\nVérifie l'adresse et le port, par exemple monserveur.com:8080.", {}, {})
+    }
+
+    @Test fun loading() = shot("11-chargement") { Loading(0.42f to "Téléchargement des films…") }
+}

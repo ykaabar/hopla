@@ -41,6 +41,13 @@ android {
         }
     }
     buildFeatures { compose = true; buildConfig = true }
+    testOptions {
+        unitTests {
+            // Screenshots (ScreenshotTest) need the app's fonts and layouts.
+            isIncludeAndroidResources = true
+            all { it.systemProperty("roborazzi.test.record", "true") }
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -63,4 +70,9 @@ dependencies {
     testImplementation("org.json:json:20260522")
     // Same reason for the XML pull parser used by the TV guide.
     testImplementation("net.sf.kxml:kxml2:2.3.0")
+    // Screenshots of the screens at TV size, without a TV (printed by CI).
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.79.0")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

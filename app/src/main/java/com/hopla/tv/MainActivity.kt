@@ -337,7 +337,7 @@ private fun Wordmark(size: Int) {
  * accent colour as the lists arrive, with the percentage and what is being done; without it, the plain wordmark.
  */
 @Composable
-private fun Loading(progress: Pair<Float, String>? = null) {
+internal fun Loading(progress: Pair<Float, String>? = null) {
     val p by androidx.compose.animation.core.animateFloatAsState(progress?.first ?: 0f, androidx.compose.animation.core.tween(600), label = "loading")
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
         Box {
@@ -361,7 +361,7 @@ private fun Loading(progress: Pair<Float, String>? = null) {
  * form is one press away but never the default, because the account is usually fine (server busy, Wi-Fi down).
  */
 @Composable
-private fun Problem(error: String, retry: () -> Unit, edit: () -> Unit) {
+internal fun Problem(error: String, retry: () -> Unit, edit: () -> Unit) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { first.focusSoon() }
     Column(Modifier.fillMaxSize().padding(horizontal = 80.dp), verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)) {

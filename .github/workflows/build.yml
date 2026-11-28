@@ -23,6 +23,16 @@ jobs:
           chmod +x gradlew
           ./gradlew testDebugUnitTest assembleDebug
 
+      # Screens as base64 in the log ("SHOT <name> <part> <data>"), readable where artifacts are not.
+      - name: Print screenshots
+        if: always()
+        run: |
+          for f in app/build/shots/*.png; do
+            [ -e "$f" ] || { echo "no screenshots"; break; }
+            n=$(basename "$f" .png); i=0
+            base64 -w0 "$f" | fold -w 30000 | while read -r part; do echo "SHOT $n $i $part"; i=$((i+1)); done
+          done
+
       - uses: actions/upload-artifact@v4
         with:
           name: hopla-debug
