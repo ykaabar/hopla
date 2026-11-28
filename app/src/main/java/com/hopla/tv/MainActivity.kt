@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -106,6 +108,11 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
     // Hidden categories (adult ones by default) and the manager that changes them, behind the parental code.
     var filter by remember { mutableStateOf(GroupFilter.load(prefs)) }
     var managing by remember { mutableStateOf(false) }
+    // The connection form only shows when there is no saved playlist or the household asks for it. With a saved
+    // one, a load that fails (server down, panel busy) shows the problem and "Réessayer", never an empty form.
+    var form by remember { mutableStateOf(link.isBlank()) }
+    var account by remember { mutableStateOf<Account?>(null) }
+    var lastBack by remember { mutableStateOf(0L) }
     var section by remember { mutableStateOf(Section.HOME) }
     var liveStart by remember { mutableStateOf<Channel?>(null) }
     var movie by remember { mutableStateOf<Movie?>(null) }
@@ -182,11 +189,28 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
     // Every screen below gets the catalogue without its hidden categories.
     val cat = remember(full, filter) { full?.visible(filter) }
     val src = source
+    // The subscription end date comes with each load (the panel's account.json, read off the main thread).
+    LaunchedEffect(full, src) {
+        val s = src ?: return@LaunchedEffect
+        if (full == null) return@LaunchedEffect
+        account = withContext(Dispatchers.IO) { s.account() }
+        account?.takeIf { it.endingSoon(System.currentTimeMillis()) }?.let {
+            Toast.makeText(context, it.label(System.currentTimeMillis()) + ". Pense à renouveler.", Toast.LENGTH_LONG).show()
+        }
+    }
     if (cat == null || src == null || settings) {
-        // From the settings, Back returns to the channels instead of quitting the app.
-        BackHandler(enabled = settings && cat != null) { settings = false }
+        // From the settings, Back returns to the channels instead of quitting the app; from the form reached by
+        // "Modifier la connexion", back to the problem screen.
+        BackHandler(enabled = (settings && cat != null) || (form && cat == null && link.isNotBlank() && error != null && !loading)) {
+            if (settings && cat != null) settings = false else form = false
+        }
         Box(Modifier.fillMaxSize().background(Hopla.Ground)) {
-            if (loading) Loading(progress) else SetupScreen(link, { link = it }, error, previewSound, { previewSound = it; prefs.edit().putString("previewSound", it.name).apply() }) { catalog = null; load(userAction = true) }
+            when {
+                loading -> Loading(progress)
+                error != null && !form && !settings -> Problem(error!!, retry = { load(userAction = false) }, edit = { form = true })
+                else -> SetupScreen(link, { link = it }, error, previewSound, { previewSound = it; prefs.edit().putString("previewSound", it.name).apply() },
+                    account = account.takeIf { settings }) { form = true; catalog = null; load(userAction = true) }
+            }
         }
         return
     }
@@ -206,6 +230,7 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
     }
     val nav = Nav(section, sections, go = { liveStart = null; section = it }, settings = { player.stop(); settings = true }, refresh = { load(userAction = false, refresh = true) },
         categories = { player.stop(); managing = true },
+        account = account,
         update = update?.let { u ->
             "Mettre à jour Hopla (${u.name})" to {
                 Toast.makeText(context, "Téléchargement de la mise à jour…", Toast.LENGTH_SHORT).show()
@@ -218,6 +243,15 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
     // Films and series pages show no video, so the live preview must not keep streaming behind them.
     LaunchedEffect(section, movie, show) {
         if (section == Section.MOVIES || section == Section.SHOWS || movie != null || show != null) player.stop()
+    }
+    // Back on the home screen quits only when pressed twice: one press too many used to close Hopla by surprise.
+    BackHandler(enabled = playing == null && movie == null && show == null && section == Section.HOME) {
+        val t = android.os.SystemClock.uptimeMillis()
+        if (t - lastBack < 2_500) (context as? android.app.Activity)?.finish()
+        else {
+            lastBack = t
+            Toast.makeText(context, "Appuie encore sur Retour pour quitter Hopla", Toast.LENGTH_SHORT).show()
+        }
     }
     BackHandler(enabled = playing == null && (movie != null || show != null || section != Section.HOME)) {
         when {
@@ -319,6 +353,34 @@ private fun Loading(progress: Pair<Float, String>? = null) {
         }
         if (progress != null) Text("${(p * 100).toInt()} %", color = Hopla.Accent, fontFamily = Hopla.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp)
         Text(progress?.second ?: "Chargement…", color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 14.sp)
+    }
+}
+
+/**
+ * A saved playlist that would not load: what happened and what to do, with "Réessayer" first. The connection
+ * form is one press away but never the default, because the account is usually fine (server busy, Wi-Fi down).
+ */
+@Composable
+private fun Problem(error: String, retry: () -> Unit, edit: () -> Unit) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { first.focusSoon() }
+    Column(Modifier.fillMaxSize().padding(horizontal = 80.dp), verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)) {
+        Wordmark(34)
+        Text(error.substringBefore('\n'), Modifier.padding(top = 10.dp).width(560.dp), color = Hopla.Text, fontFamily = Hopla.Display,
+            fontWeight = FontWeight.ExtraBold, fontSize = 30.sp, lineHeight = 34.sp)
+        error.substringAfter('\n', "").takeIf { it.isNotBlank() }?.let {
+            Text(it, Modifier.width(560.dp), color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 15.sp, lineHeight = 21.sp)
+        }
+        Text("Tes favoris et ton historique sont gardés.", color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 13.sp)
+        Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FocusRow(onClick = retry, shape = CircleShape, idle = Hopla.AccentSoft, modifier = Modifier.height(48.dp).focusRequester(first)) { f ->
+                Icon(Icons.Restart, null, Modifier.padding(start = 20.dp, end = 10.dp).size(17.dp), tint = if (f) Hopla.OnAccent else Hopla.Accent)
+                Text("Réessayer", Modifier.padding(end = 22.dp), color = if (f) Hopla.OnAccent else Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+            }
+            FocusRow(onClick = edit, shape = CircleShape, idle = Hopla.Chip, modifier = Modifier.height(48.dp)) { f ->
+                Text("Modifier la connexion", Modifier.padding(horizontal = 22.dp), color = if (f) Hopla.OnAccent else Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            }
+        }
     }
 }
 

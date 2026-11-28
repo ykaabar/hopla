@@ -519,9 +519,46 @@ class Source(val link: String, root: File) {
         return (if (f.exists()) f else fetch(url, name, true)).readText()
     }
 
+    /** The Xtream account as the panel last described it (null for a plain M3U, or before the first load). */
+    fun account(): Account? = if (xtream == null) null else runCatching { parseAccount(File(dir, "account.json").readText()) }.getOrNull()
+
     fun movieInfo(id: String): MovieInfo = parseMovieInfo(info(xtream!!.api("get_vod_info", "&vod_id=$id"), "vod_$id.json"))
     fun showInfo(id: String): ShowInfo = parseShowInfo(info(xtream!!.api("get_series_info", "&series_id=$id"), "series_$id.json"), xtream)
 }
+
+// ---------------------------------------------------------------- subscription
+
+/** What the panel says about the subscription. [expires] in ms, null when it never ends. */
+data class Account(val expires: Long?, val maxConnections: Int, val trial: Boolean)
+
+fun parseAccount(json: String): Account? {
+    val info = JSONObject(json).optJSONObject("user_info") ?: return null
+    // Panels send seconds as a string or a number, and "null", 0 or nothing for an unlimited account.
+    val exp = info.opt("exp_date")?.toString()?.trim()?.toLongOrNull()?.takeIf { it > 0 }?.times(1000)
+    return Account(exp, info.optString("max_connections").toIntOrNull() ?: 0, info.optString("is_trial") == "1")
+}
+
+/** Whole days from [now] to the end of the subscription (negative once it has ended), null when unlimited. */
+fun Account.daysLeft(now: Long): Long? = expires?.let { Math.floorDiv(it - now, 86_400_000L) }
+
+private val longDate = SimpleDateFormat("d MMMM yyyy", Locale.FRANCE)
+
+/** "Abonnement jusqu'au 12 mars 2027 (encore 5 jours)", as the side menu and the settings show it. */
+fun Account.label(now: Long): String {
+    val end = expires ?: return "Abonnement sans date de fin"
+    val days = daysLeft(now) ?: 0
+    val date = synchronized(longDate) { longDate.format(java.util.Date(end)) }
+    return when {
+        days < 0 -> "Abonnement terminé le $date"
+        days == 0L -> "Abonnement : se termine aujourd'hui"
+        days == 1L -> "Abonnement : se termine demain"
+        days <= 30 -> "Abonnement jusqu'au $date (encore $days jours)"
+        else -> "Abonnement jusqu'au $date"
+    }
+}
+
+/** Soon enough to warn about: a week or less, or already over. */
+fun Account.endingSoon(now: Long) = daysLeft(now)?.let { it <= 7 } == true
 
 fun open(url: String): InputStream = connect(url).inputStream
 

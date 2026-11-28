@@ -64,6 +64,8 @@ class Nav(
     val current: Section, val sections: List<Section>, val go: (Section) -> Unit, val settings: () -> Unit, val refresh: () -> Unit = {},
     /** Opens the category manager (hide categories, parental code). */
     val categories: () -> Unit = {},
+    /** The Xtream subscription, shown under the section list (null for a plain M3U). */
+    val account: Account? = null,
     /** Label and action of "Mettre à jour Hopla" when a newer version is published, else null. */
     val update: Pair<String, () -> Unit>? = null,
 )
@@ -185,6 +187,14 @@ fun SideMenu(
                 rows.forEachIndexed { i, (label, icon, go) ->
                     val active = nav.sections.getOrNull(i) == nav.current
                     MenuRow(label, icon, active, if (i == 0) Modifier.focusRequester(firstSection) else Modifier) { switcher = false; go() }
+                }
+                nav.account?.let { a ->
+                    val now = System.currentTimeMillis()
+                    val soon = a.endingSoon(now)
+                    Spacer(Modifier.weight(1f))
+                    // Plain text, not a row: nothing to do with it, so the focus never stops there.
+                    Text(a.label(now), Modifier.padding(horizontal = 12.dp), color = if (soon) Hopla.Live else Hopla.TextDim,
+                        fontFamily = Hopla.Body, fontWeight = if (soon) FontWeight.Bold else FontWeight.Medium, fontSize = 11.5.sp, lineHeight = 15.sp)
                 }
             } else {
                 Spacer(Modifier.height(4.dp))

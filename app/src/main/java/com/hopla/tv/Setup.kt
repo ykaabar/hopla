@@ -77,7 +77,10 @@ private fun serverOf(x: Xtream) = x.base.removePrefix("http://")
  * providers that only send that. [link] stays the one value the app stores (sealed in the Keystore).
  */
 @Composable
-fun SetupScreen(link: String, onLink: (String) -> Unit, error: String?, sound: PreviewSound, onSound: (PreviewSound) -> Unit, onLoad: () -> Unit) {
+fun SetupScreen(
+    link: String, onLink: (String) -> Unit, error: String?, sound: PreviewSound, onSound: (PreviewSound) -> Unit,
+    account: Account? = null, onLoad: () -> Unit,
+) {
     val known = remember { parseXtream(link) }
     var byLink by remember { mutableStateOf(link.isNotBlank() && known == null) }
     var server by remember { mutableStateOf(known?.let(::serverOf).orEmpty()) }
@@ -133,6 +136,19 @@ fun SetupScreen(link: String, onLink: (String) -> Unit, error: String?, sound: P
                 )
                 Text("OK : saisir  ·  Bas : champ suivant  ·  Retour : fermer le clavier", Modifier.padding(top = 6.dp), color = Hopla.TextDim,
                     fontFamily = Hopla.Body, fontSize = 12.sp)
+                account?.let { a ->
+                    val now = System.currentTimeMillis()
+                    Column(Modifier.padding(top = 22.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Abonnement", color = Hopla.Text, fontFamily = Hopla.Display, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text(a.label(now).removePrefix("Abonnement : ").removePrefix("Abonnement ").replaceFirstChar { it.uppercase() },
+                            color = if (a.endingSoon(now)) Hopla.Live else Hopla.TextDim, fontFamily = Hopla.Body,
+                            fontWeight = if (a.endingSoon(now)) FontWeight.Bold else FontWeight.Normal, fontSize = 14.sp)
+                        if (a.maxConnections > 0) Text(
+                            if (a.maxConnections == 1) "1 écran à la fois" else "${a.maxConnections} écrans en même temps",
+                            color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 13.sp,
+                        )
+                    }
+                }
                 Column(Modifier.padding(top = 22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Son des aperçus", color = Hopla.Text, fontFamily = Hopla.Display, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
