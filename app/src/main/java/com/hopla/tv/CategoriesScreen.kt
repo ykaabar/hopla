@@ -193,9 +193,9 @@ private fun CategoryLists(
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 if (isAdult(g)) Text("18+", Modifier.padding(start = 8.dp).clip(CircleShape).background(if (f) Hopla.OnAccentDim else Color(0x33FF5A4E))
                                     .padding(horizontal = 7.dp, vertical = 1.dp), color = if (f) Hopla.Accent else Hopla.Live,
-                                    fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                                    fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                 Text(if (off) "masquée" else "$n", Modifier.padding(start = 10.dp, end = 12.dp).width(60.dp), textAlign = TextAlign.End,
-                                    color = if (f) Hopla.OnAccent else Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 11.5.sp)
+                                    color = if (f) Hopla.OnAccent else Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 12.sp)
                             }
                         }
                     }

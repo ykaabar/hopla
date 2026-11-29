@@ -112,7 +112,8 @@ fun HomeScreen(
                 // The whole hero takes the focus (OK = Regarder): when only its button did, the list scrolled that
                 // button to the top of the screen and pushed the live picture out of view.
                 var heroFocused by remember { mutableStateOf(false) }
-                Box(Modifier.fillMaxWidth().height(244.dp).focusRequester(first)
+                // The channel's colour lights the hero from behind its picture.
+                Box(Modifier.fillMaxWidth().height(244.dp).glow(rememberMood(hero.logo), 0.7f, 0.5f, radius = 0.7f, strength = 0.35f).focusRequester(first)
                     .onFocusChanged { heroFocused = it.isFocused }
                     .onKeyEvent {
                         val ok = it.key == Key.DirectionCenter || it.key == Key.Enter || it.key == Key.NumPadEnter
@@ -121,10 +122,8 @@ fun HomeScreen(
                     .focusable()) {
                     // 16:9 and a little lower than before, so the second shelf shows on the first screen.
                     Box(Modifier.align(Alignment.TopEnd).width(430.dp).height(242.dp).clip(RoundedCornerShape(21.dp))) {
-                        AndroidView(
-                            factory = { ctx -> (LayoutInflater.from(ctx).inflate(R.layout.player_view, null) as PlayerView).also { it.player = player } },
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                        PlayerSurface(player, full = false, Modifier.fillMaxSize())
+                        BufferingRing(player, Modifier.align(Alignment.Center), hero.logo)
                         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Hopla.Ground, 0.4f to Hopla.Ground.copy(alpha = 0.35f), 0.7f to Color.Transparent)))
                     }
                     Column(Modifier.align(Alignment.CenterStart).width(380.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

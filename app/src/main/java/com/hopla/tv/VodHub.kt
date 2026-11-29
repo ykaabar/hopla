@@ -31,6 +31,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -250,7 +254,7 @@ fun VodHub(
                         .padding(horizontal = 12.dp, vertical = 5.dp), color = Color.White, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 12.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     grid?.takeIf { !showShelves }?.let {
-                        Text("${it.size} titres", Modifier.padding(start = 10.dp), color = Color.White.copy(alpha = 0.75f), fontFamily = Hopla.Body, fontSize = 11.5.sp)
+                        Text("${it.size} titres", Modifier.padding(start = 10.dp), color = Color.White.copy(alpha = 0.75f), fontFamily = Hopla.Body, fontSize = 12.sp)
                     }
                     Spacer(Modifier.weight(1f))
                     // Sorting only means something inside one category or a search, not on the curated shelves.
@@ -265,7 +269,8 @@ fun VodHub(
                         showShelves && shelves != null -> ShelfList(shelves!!.list, content, lastKey, restore, toMenu, onFocus = { focused = it }, onOpen = open)
                         !showShelves && list != null && list.isEmpty() -> Text(if (searching) "Aucun titre ne correspond." else "Cette catégorie est vide.",
                             Modifier.padding(top = 24.dp), color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 13.sp)
-                        !showShelves && list != null -> Grid(list, content, lastKey, restore, toMenu, onFocus = { focused = it }, onOpen = open)
+                        !showShelves && list != null -> Grid(list, content, lastKey, restore, toMenu, alphabet = sort == Sort.NAME && list.size > 40,
+                            onFocus = { focused = it }, onOpen = open)
                         else -> Text("Chargement…", Modifier.padding(top = 24.dp), color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 13.sp)
                     }
                 }
@@ -339,24 +344,93 @@ private fun LazyListScope.tiles(
 }
 
 @Composable
-private fun Grid(list: List<Tile>, first: FocusRequester, restoreKey: String?, restore: FocusRequester, keys: Modifier, onFocus: (Tile) -> Unit, onOpen: (Tile) -> Unit) {
+private fun Grid(
+    list: List<Tile>, first: FocusRequester, restoreKey: String?, restore: FocusRequester, keys: Modifier, alphabet: Boolean,
+    onFocus: (Tile) -> Unit, onOpen: (Tile) -> Unit,
+) {
     val state = rememberLazyGridState()
     // A new category starts at the top; coming back from a poster keeps the place (restored with the state).
     var shown by remember { mutableStateOf<List<Tile>?>(null) }
     LaunchedEffect(list) { if (shown != null) state.scrollToItem(0); shown = list }
-    Pivot(0f, 12.dp) {
-        LazyVerticalGrid(
-            GridCells.Fixed(7), keys.fillMaxSize(), state = state,
-            horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 300.dp, start = 4.dp, end = 4.dp),
-        ) {
-            items(list.size) { i ->
-                val t = list[i]
-                PosterCard(cleanTitle(t.name), t.poster, onClick = { onOpen(t) },
-                    modifier = (if (i == 0) Modifier.focusRequester(first) else Modifier)
-                        .then(if (t.key == restoreKey) Modifier.focusRequester(restore) else Modifier),
-                    progress = t.progress, onFocus = { onFocus(t) }, width = PosterW, height = PosterH, showTitle = false)
+    // A-Z: where each letter starts in the (name-sorted) list, and the poster the wheel sends the focus to.
+    val starts = remember(list, alphabet) { if (alphabet) letterStarts(list.map { cleanTitle(it.name) }) else emptyList() }
+    var letter by remember(list) { mutableStateOf(starts.firstOrNull()?.first ?: '#') }
+    var jumpTo by remember { mutableIntStateOf(-1) }
+    val jump = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    Row(Modifier.fillMaxSize()) {
+        Pivot(0f, 12.dp) {
+            LazyVerticalGrid(
+                // One column fewer while the wheel is there, so the posters keep their size.
+                GridCells.Fixed(if (starts.size > 1) 6 else 7), keys.weight(1f).fillMaxHeight(), state = state,
+                horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(top = 12.dp, bottom = 300.dp, start = 4.dp, end = 4.dp),
+            ) {
+                items(list.size) { i ->
+                    val t = list[i]
+                    PosterCard(cleanTitle(t.name), t.poster, onClick = { onOpen(t) },
+                        modifier = (if (i == 0) Modifier.focusRequester(first) else Modifier)
+                            .then(if (t.key == restoreKey) Modifier.focusRequester(restore) else Modifier)
+                            .then(if (i == jumpTo) Modifier.focusRequester(jump) else Modifier),
+                        progress = t.progress, onFocus = { onFocus(t); if (starts.size > 1) letter = letterOf(cleanTitle(t.name)) },
+                        width = PosterW, height = PosterH, showTitle = false)
+                }
             }
         }
+        if (starts.size > 1) LetterWheel(
+            starts.map { it.first }, letter,
+            onLetter = { c -> letter = c; starts.firstOrNull { it.first == c }?.let { (_, i) -> scope.launch { state.scrollToItem(i) } } },
+            onEnter = { starts.firstOrNull { it.first == letter }?.let { (_, i) -> jumpTo = i; scope.launch { state.scrollToItem(i); jump.focusSoon() } } },
+        )
+    }
+}
+
+/** First character of a title for the A-Z wheel: its letter without accent, "#" for a digit or a sign. */
+fun letterOf(title: String): Char = searchKey(title).trim().firstOrNull()?.takeIf { it in 'a'..'z' }?.uppercaseChar() ?: '#'
+
+/** Each letter of a name-sorted list with the index of its first title, in list order. */
+fun letterStarts(titles: List<String>): List<Pair<Char, Int>> {
+    val seen = LinkedHashMap<Char, Int>()
+    titles.forEachIndexed { i, t -> seen.putIfAbsent(letterOf(t), i) }
+    return seen.entries.map { it.key to it.value }
+}
+
+/**
+ * A-Z wheel beside a grid sorted by name: Right from the grid lands on it, Up/Down turn it (the grid follows),
+ * OK or Left drops the focus on the first title of that letter. Far quicker than the Fire TV keyboard.
+ */
+@Composable
+private fun LetterWheel(letters: List<Char>, letter: Char, onLetter: (Char) -> Unit, onEnter: () -> Unit) {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    val i = letters.indexOf(letter).coerceAtLeast(0)
+    Column(
+        Modifier.padding(start = 10.dp, top = 12.dp).width(46.dp)
+            .onKeyEvent {
+                if (it.type != KeyEventType.KeyDown) return@onKeyEvent it.key == Key.DirectionCenter || it.key == Key.Enter || it.key == Key.NumPadEnter
+                when (it.key) {
+                    Key.DirectionUp -> { if (i > 0) onLetter(letters[i - 1]); true }
+                    Key.DirectionDown -> { if (i < letters.lastIndex) onLetter(letters[i + 1]); true }
+                    Key.DirectionLeft, Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { onEnter(); true }
+                    Key.DirectionRight -> true
+                    else -> false
+                }
+            }
+            .focusable(interactionSource = source)
+            .clip(CircleShape).background(if (focused) Hopla.GlassSolid else Color.White.copy(alpha = 0.08f)).padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Icon(Icons.Chevron, null, Modifier.size(14.dp).graphicsLayer { rotationZ = 180f }, tint = if (focused && i > 0) Hopla.Text else Color.Transparent)
+        for (d in -2..2) {
+            val c = letters.getOrNull(i + d)
+            val here = d == 0
+            Box(Modifier.size(if (here) 36.dp else 24.dp).clip(CircleShape).background(if (here && focused) Hopla.Accent else if (here) Hopla.AccentSoft else Color.Transparent),
+                contentAlignment = Alignment.Center) {
+                Text(c?.toString() ?: "", color = when { here && focused -> Hopla.OnAccent; here -> Hopla.Accent; else -> Hopla.TextDim.copy(alpha = if (kotlin.math.abs(d) == 1) 0.8f else 0.45f) },
+                    fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = if (here) 18.sp else 12.sp)
+            }
+        }
+        Icon(Icons.Chevron, null, Modifier.size(14.dp), tint = if (focused && i < letters.lastIndex) Hopla.Text else Color.Transparent)
+        Text("A-Z", color = Hopla.TextDim, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 12.sp)
     }
 }

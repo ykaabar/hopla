@@ -27,6 +27,9 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -234,6 +237,17 @@ fun VodPlayer(player: ExoPlayer, prefs: SharedPreferences, history: History, que
     var paused by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
+    // Held Left/Right: where the seek will land. The picture only jumps on release, so a long hold costs one
+    // network seek, not twenty.
+    var target by remember { mutableStateOf<Long?>(null) }
+    // The "next episode" card was put away with Back for this episode.
+    var nextDismissed by remember(i) { mutableStateOf(false) }
+    val left = (dur - pos).coerceAtLeast(0)
+    // The end of a title: the last 3 % (credits), at least the last 20 s; only for something long enough to have credits.
+    val ending = dur > 5 * 60_000 && pos > 0 && left <= maxOf(20_000L, dur * 3 / 100)
+    val nextCard = ending && i + 1 < queue.size && !nextDismissed && !sheet && !strip
+    val skipCredits = ending && i + 1 >= queue.size && !nextDismissed && !sheet && !strip
+    fun next() { history.finish(current); i++ }
 
     LaunchedEffect(i) {
         problem = null
@@ -280,16 +294,31 @@ fun VodPlayer(player: ExoPlayer, prefs: SharedPreferences, history: History, que
             .onKeyEvent {
                 // Back closes the sheet first, then hides the time bar, then leaves the player.
                 if (it.key == Key.Back) {
-                    if (it.type == KeyEventType.KeyUp) { if (strip) strip = false else if (sheet) sheet = false else if (overlay) overlay = false else onExit() }
+                    if (it.type == KeyEventType.KeyUp) {
+                        if (strip) strip = false else if (sheet) sheet = false else if (nextCard || skipCredits) nextDismissed = true
+                        else if (overlay) overlay = false else onExit()
+                    }
                     return@onKeyEvent true
                 }
+                val seekKey = it.key == Key.DirectionLeft || it.key == Key.MediaRewind || it.key == Key.DirectionRight || it.key == Key.MediaFastForward
+                if (seekKey && it.type == KeyEventType.KeyUp) { target?.let { t -> player.seekTo(t); pos = t }; target = null; return@onKeyEvent true }
                 if (sheet || strip || it.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val ok = it.key == Key.DirectionCenter || it.key == Key.Enter || it.key == Key.NumPadEnter
+                // At the end of a title OK answers the card on screen: next episode, or leave the credits.
+                if (ok && nextCard) { next(); return@onKeyEvent true }
+                if (ok && skipCredits) { history.finish(current); onExit(); return@onKeyEvent true }
                 when (it.key) {
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.MediaPlayPause -> {
                         if (player.isPlaying) player.pause() else player.play(); paused = !player.playWhenReady; overlayKey++; true
                     }
-                    Key.DirectionLeft, Key.MediaRewind -> { player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0)); overlayKey++; true }
-                    Key.DirectionRight, Key.MediaFastForward -> { player.seekTo(player.currentPosition + 30_000); overlayKey++; true }
+                    Key.DirectionLeft, Key.MediaRewind, Key.DirectionRight, Key.MediaFastForward -> {
+                        val forward = it.key == Key.DirectionRight || it.key == Key.MediaFastForward
+                        val step = seekStep(it.nativeKeyEvent.repeatCount, forward)
+                        target = ((target ?: player.currentPosition) + if (forward) step else -step)
+                            .coerceIn(0L, if (dur > 0) (dur - 1_000).coerceAtLeast(0) else Long.MAX_VALUE)
+                        overlayKey++
+                        true
+                    }
                     Key.DirectionUp -> { sheet = true; true }
                     Key.DirectionDown -> { if (hasEpisodes) strip = true else overlayKey++; true }
                     else -> false
@@ -297,12 +326,9 @@ fun VodPlayer(player: ExoPlayer, prefs: SharedPreferences, history: History, que
             }
             .focusRequester(focus).focusable(),
     ) {
-        AndroidView(
-            factory = { ctx -> (LayoutInflater.from(ctx).inflate(R.layout.player_view, null) as PlayerView).also { it.player = player } },
-            // Lift subtitles above the info overlay while it is shown, so the two never overlap.
-            update = { it.keepScreenOn = true; it.subtitleView?.setBottomPaddingFraction(if (overlay && !sheet) 0.30f else 0.08f) },
-            modifier = Modifier.fillMaxSize(),
-        )
+        // Lift subtitles above the info overlay while it is shown, so the two never overlap.
+        PlayerSurface(player, full = true, Modifier.fillMaxSize()) { it.keepScreenOn = true; it.subtitleView?.setBottomPaddingFraction(if (overlay && !sheet) 0.30f else 0.08f) }
+        if (problem == null) BufferingRing(player, Modifier.align(Alignment.Center))
         problem?.let {
             Text(it, Modifier.align(Alignment.Center).clip(CircleShape).background(Hopla.Glass).padding(horizontal = 18.dp, vertical = 9.dp),
                 color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
@@ -315,20 +341,34 @@ fun VodPlayer(player: ExoPlayer, prefs: SharedPreferences, history: History, que
             ) {
                 if (item.subtitle.isNotBlank()) Text(item.subtitle, color = Hopla.TextDim, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                 Text(item.title, color = Hopla.Text, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 30.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Progress(if (dur > 0) pos.toFloat() / dur else 0f, Modifier.fillMaxWidth().padding(top = 6.dp))
+                val shownPos = target ?: pos
+                Box(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                    Progress(if (dur > 0) shownPos.toFloat() / dur else 0f, Modifier.fillMaxWidth())
+                    // While Left/Right is held: where the release will land, and how far from here.
+                    target?.let { t ->
+                        val delta = (t - pos) / 1000
+                        Text((if (delta >= 0) "+" else "−") + fmt(kotlin.math.abs(delta) * 1000) + "  →  " + fmt(t),
+                            Modifier.align(Alignment.CenterEnd).padding(bottom = 22.dp).clip(CircleShape).background(Hopla.Accent).padding(horizontal = 12.dp, vertical = 4.dp),
+                            color = Hopla.OnAccent, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                    }
+                }
                 Row {
-                    Text(fmt(pos), color = Hopla.TextDim, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+                    Text(fmt(shownPos), color = Hopla.TextDim, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                     Spacer(Modifier.weight(1f))
-                    Text((if (paused) "En pause  ·  " else "") + "OK pause  ·  Gauche −10 s  ·  Droite +30 s  ·  Haut langues" + (if (hasEpisodes) "  ·  Bas épisodes" else ""),
-                        color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 11.sp)
+                    Text((if (paused) "En pause  ·  " else "") + "OK pause  ·  Gauche/Droite (maintenir = plus vite)  ·  Haut langues" + (if (hasEpisodes) "  ·  Bas épisodes" else ""),
+                        color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 12.sp)
                     Spacer(Modifier.weight(1f))
                     // "Fin à 21:43" answers the real question better than a countdown alone.
                     Text(if (dur > 0) "−" + fmt(dur - pos) + "  ·  fin à " + hhmm(System.currentTimeMillis() + dur - pos) else "",
-                        color = Hopla.TextDim, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+                        color = Hopla.TextDim, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                 }
-                if (i + 1 < queue.size) Text("Ensuite : ${queue[i + 1].subtitle}", color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 11.sp)
+                if (i + 1 < queue.size) Text("Ensuite : ${queue[i + 1].subtitle}", color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 12.sp)
             }
         }
+        if (nextCard) NextCard(queue[i + 1], left, Modifier.align(Alignment.BottomEnd).padding(end = 42.dp, bottom = if (overlay) 150.dp else 42.dp))
+        if (skipCredits) Text("OK : passer le générique", Modifier.align(Alignment.BottomEnd).padding(end = 42.dp, bottom = if (overlay) 150.dp else 42.dp)
+            .clip(CircleShape).background(Color.White).padding(horizontal = 20.dp, vertical = 11.dp),
+            color = Color(0xFF15120A), fontFamily = Hopla.Body, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
         if (sheet) LanguageSheet(player, prefs, Modifier.align(Alignment.CenterEnd))
         if (strip) Column(
             Modifier.align(Alignment.BottomStart).fillMaxWidth()
@@ -351,6 +391,37 @@ fun VodPlayer(player: ExoPlayer, prefs: SharedPreferences, history: History, que
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * How far one press (or one repeat of a held key) moves: the first press a small step, then faster the
+ * longer the key is held, like the big streaming apps. Repeats come about 20 times a second.
+ */
+fun seekStep(repeat: Int, forward: Boolean): Long = when {
+    repeat == 0 -> if (forward) 30_000L else 10_000L
+    repeat < 10 -> 30_000L
+    repeat < 30 -> 60_000L
+    else -> 180_000L
+}
+
+/** "Épisode suivant" card in the last seconds of an episode: OK plays it now, Back puts it away. */
+@Composable
+private fun NextCard(next: Playable, left: Long, modifier: Modifier) {
+    Row(modifier.width(400.dp).clip(RoundedCornerShape(18.dp)).background(Hopla.GlassSolid).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.width(150.dp).height(84.dp).clip(RoundedCornerShape(12.dp)).background(Hopla.Chip)) {
+            Img(next.image, Modifier.fillMaxSize())
+            Box(Modifier.align(Alignment.Center).size(36.dp).clip(CircleShape).background(Hopla.Accent), contentAlignment = Alignment.Center) {
+                Icon(Icons.Play, null, Modifier.size(16.dp), tint = Hopla.OnAccent)
+            }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text("Épisode suivant dans ${(left / 1000).coerceAtLeast(0)} s", color = Hopla.Accent, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text(next.subtitle, color = Hopla.Text, fontFamily = Hopla.Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 18.sp,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text("OK : lancer  ·  Retour : rester", color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 12.sp)
         }
     }
 }

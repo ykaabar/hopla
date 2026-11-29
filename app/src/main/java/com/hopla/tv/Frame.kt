@@ -148,7 +148,7 @@ fun RailButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: 
             Icon(icon, null, Modifier.size(22.dp), tint = if (focused || engaged) Color(0xFF15120A) else Color.White)
         }
         Text(label, color = if (focused) Color.White else Color.White.copy(alpha = 0.82f), fontFamily = Hopla.Body,
-            fontWeight = FontWeight.Bold, fontSize = 11.sp, textAlign = TextAlign.Center, lineHeight = 13.sp, maxLines = 2)
+            fontWeight = FontWeight.Bold, fontSize = 12.sp, textAlign = TextAlign.Center, lineHeight = 15.sp, maxLines = 2)
     }
 }
 

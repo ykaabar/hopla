@@ -48,6 +48,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -231,7 +238,8 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
 
     val numbers = remember(cat) { HashMap<Channel, Int>().apply { cat.live.forEachIndexed { i, ch -> putIfAbsent(ch, i + 1) } } }
     val sections = remember(cat) {
-        listOfNotNull(Section.HOME, Section.LIVE, Section.MOVIES.takeIf { cat.movies.isNotEmpty() }, Section.SHOWS.takeIf { cat.shows.isNotEmpty() })
+        listOfNotNull(Section.HOME, Section.LIVE, Section.GUIDE.takeIf { cat.guide.isNotBlank() },
+            Section.MOVIES.takeIf { cat.movies.isNotEmpty() }, Section.SHOWS.takeIf { cat.shows.isNotEmpty() })
     }
     // The guide is big and slow to fetch: it arrives in the background and the screens fill in when it does.
     LaunchedEffect(cat.guide) {
@@ -303,7 +311,62 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
             withContext(Dispatchers.Default) { noteBatch(prefs, "gs:", t); shelvesOf("gs:", t, t.filter { it.key.removePrefix("s:") in ids }, newSince(prefs, "gs:")) }
         }
     }
-    Box(Modifier.fillMaxSize().background(Hopla.Ground)) {
+    // Live is full screen (a programme is being watched): no screensaver over it.
+    var watching by remember { mutableStateOf(false) }
+    // A reminder whose programme starts within the next minute and a half (or started a moment ago).
+    var due by remember { mutableStateOf<Reminder?>(null) }
+    LaunchedEffect(now) { if (due == null) due = history.reminders().firstOrNull { it.start - now in -300_000L..90_000L } }
+    val contentFocus = remember { FocusRequester() }
+
+    // Screensaver after 5 idle minutes, never over a film, an episode or full-screen TV. Key presses are noted in a
+    // plain holder, not in state: a state write on every press would recompose the whole app each time.
+    val lastInput = remember { longArrayOf(android.os.SystemClock.uptimeMillis()) }
+    val swallowUp = remember { booleanArrayOf(false) }
+    val resumeAfter = remember { booleanArrayOf(false) }
+    var idle by remember { mutableStateOf(false) }
+    var onSaver by remember { mutableStateOf<Showcase?>(null) }
+    val busy = playing != null || (section == Section.LIVE && watching)
+    LaunchedEffect(busy) {
+        while (true) {
+            delay(15_000)
+            if (!busy && !idle && android.os.SystemClock.uptimeMillis() - lastInput[0] > 5 * 60_000L) idle = true
+        }
+    }
+    // The preview behind the screensaver pauses (nobody is looking), and picks up again on return.
+    LaunchedEffect(idle) {
+        if (idle) { resumeAfter[0] = player.isPlaying; player.pause() } else if (resumeAfter[0]) { resumeAfter[0] = false; player.play() }
+    }
+    // What the screensaver shows: "Ma liste" first, then the newest films and series (sorted off the main thread).
+    val showcase by produceState(emptyList<Showcase>(), cat) {
+        value = withContext(Dispatchers.Default) {
+            val mine = history.favorites().mapNotNull { k ->
+                when {
+                    k.startsWith("m:") -> moviesById[k.removePrefix("m:")]?.let { Showcase(it.title, it.poster, it) }
+                    k.startsWith("s:") -> showsById[k.removePrefix("s:")]?.let { Showcase(it.title, it.cover, it) }
+                    else -> null
+                }
+            }
+            val fresh = cat.movies.sortedByDescending { it.added }.take(12).map { Showcase(it.title, it.poster, it) } +
+                cat.shows.sortedByDescending { it.added }.take(8).map { Showcase(it.title, it.cover, it) }
+            (mine + fresh).filter { it.image.isNotBlank() }.distinctBy { it.image }.take(30).shuffled()
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(Hopla.Ground).onPreviewKeyEvent {
+        // The release of the key that woke the screensaver must not also click what is under it.
+        if (swallowUp[0]) { if (it.type == KeyEventType.KeyUp) swallowUp[0] = false; return@onPreviewKeyEvent true }
+        lastInput[0] = android.os.SystemClock.uptimeMillis()
+        if (!idle) return@onPreviewKeyEvent false
+        if (it.type == KeyEventType.KeyDown) {
+            val ok = it.key == Key.DirectionCenter || it.key == Key.Enter || it.key == Key.NumPadEnter
+            if (ok) when (val item = onSaver?.item) { is Movie -> movie = item; is Show -> show = item }
+            idle = false
+            swallowUp[0] = true
+        }
+        true
+    }) {
+    @OptIn(ExperimentalComposeUiApi::class)
+    Box(Modifier.fillMaxSize().focusRequester(contentFocus).focusRestorer()) {
         val p = playing
         when {
             p != null -> VodPlayer(player, prefs, history, p.first, p.second, p.third) { playing = null }
@@ -338,7 +401,16 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
                             onPlay = { playing = Triple(listOf(it), 0, false) },
                             onMovie = { movie = it }, onShow = { show = it },
                         )
-                        section == Section.LIVE -> key(liveStart) { LiveScreen(player, cat.live, prefs, history, epg, now, previewSound, liveStart, nav) }
+                        section == Section.LIVE -> key(liveStart) {
+                            LiveScreen(player, cat.live, prefs, history, epg, now, previewSound, liveStart, nav,
+                                // Replay from the start of the programme, as long as it has lasted so far (plus a margin).
+                                replayUrl = { ch, prog ->
+                                    val minutes = ((System.currentTimeMillis() - prog.start) / 60_000L).toInt() + 10
+                                    src.xtream?.timeshift(ch, prog.start, minutes.coerceAtLeast(10), account?.zone.orEmpty())
+                                },
+                                onFull = { watching = it })
+                        }
+                        section == Section.GUIDE -> GuideScreen(player, cat.live, numbers, history, epg, now, previewSound, nav) { ch -> liveStart = ch; section = Section.LIVE }
                         section == Section.MOVIES -> movieTiles.let { list ->
                             if (list == null) Loading() else saved.SaveableStateProvider("movies") {
                                 VodHub(list, remember(list) { list.filter { it.progress > 0f } }, prefs, history, "gm:", "sortMovies", "Rechercher un film", spotOf = { t ->
@@ -360,6 +432,20 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
                 }
             }
         }
+    }
+        due?.let { r ->
+            val ch = cat.live.firstOrNull { it.url == r.url }
+            ReminderBanner(
+                r, ch?.logo.orEmpty(),
+                onGo = {
+                    history.dropReminder(r); due = null
+                    ch?.let { playing = null; movie = null; show = null; liveStart = it; section = Section.LIVE }
+                },
+                onDismiss = { history.dropReminder(r); due = null; scope.launch { contentFocus.focusSoon() } },
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 24.dp, end = 24.dp),
+            )
+        }
+        if (idle) Screensaver(showcase) { onSaver = it }
     }
 }
 

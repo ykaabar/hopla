@@ -66,3 +66,21 @@ class CatalogMaskTest {
         assertEquals(c.movies, readCatalog(java.io.ByteArrayInputStream(out.toByteArray()), x.secret)!!.movies)
     }
 }
+
+class ReminderTest {
+    @Test fun reminderTogglesAndKeepsCredentialsMasked() {
+        val prefs = MemoryPrefs()
+        val x = Xtream("http://host", "bob", "s3cret")
+        val h = History(prefs).apply { bindTo("http://host/get.php?username=bob&password=s3cret", x) }
+        val start = System.currentTimeMillis() + 3_600_000L
+        val r = Reminder(x.live(1), "TF1", "Le match", start)
+        assertTrue(h.toggleReminder(r))
+        assertEquals(listOf(r), h.reminders())
+        assertFalse("s3cret" in prefs.getString("reminders", "")!!)
+        assertFalse(h.toggleReminder(r))
+        assertTrue(h.reminders().isEmpty())
+        // An hour-old reminder is dropped the next time the list is written.
+        h.toggleReminder(r.copy(start = System.currentTimeMillis() - 2 * 3_600_000L))
+        assertTrue(h.reminders().isEmpty())
+    }
+}

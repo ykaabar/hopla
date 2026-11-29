@@ -56,6 +56,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -67,7 +69,7 @@ import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 
 enum class Section(val label: String, val icon: ImageVector) {
-    HOME("Accueil", Icons.Home), LIVE("Direct", Icons.Tv), MOVIES("Films", Icons.Film), SHOWS("Séries", Icons.Series)
+    HOME("Accueil", Icons.Home), LIVE("Direct", Icons.Tv), GUIDE("Guide", Icons.Guide), MOVIES("Films", Icons.Film), SHOWS("Séries", Icons.Series)
 }
 
 /** Image cards can't be filled with the accent, so their focus is an accent ring plus the same lift. */
@@ -263,7 +265,7 @@ fun CategoryPills(
                 Text(
                     groupLabel(g), Modifier.padding(horizontal = 11.dp),
                     color = if (focused) Hopla.OnAccent else if (selected) Hopla.Accent else Hopla.Text,
-                    fontFamily = Hopla.Body, fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium, fontSize = 11.sp,
+                    fontFamily = Hopla.Body, fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium, fontSize = 12.sp,
                 )
             }
         }
@@ -286,7 +288,7 @@ fun PosterCard(
             Img(image, Modifier.fillMaxSize(), fallback = title)
             if (progress > 0f) Progress(progress, Modifier.align(Alignment.BottomCenter).padding(8.dp).fillMaxWidth())
         }
-        if (showTitle) Text(title, color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp,
+        if (showTitle) Text(title, color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -300,11 +302,11 @@ fun ChannelCard(number: Int, channel: Channel, onClick: () -> Unit, modifier: Mo
             Img(channel.logo, Modifier.align(Alignment.Center).padding(horizontal = 30.dp, vertical = 18.dp).fillMaxSize(), ContentScale.Fit,
                 fallback = initials(channel.name), fallbackSize = 24.sp)
             Text("$number", Modifier.padding(6.dp).clip(CircleShape).background(Hopla.Ground.copy(alpha = 0.6f)).padding(horizontal = 7.dp, vertical = 2.dp),
-                color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         }
-        Text(channel.name, color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp,
+        Text(channel.name, color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (now.isNotBlank()) Text(now, color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (now.isNotBlank()) Text(now, color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -316,9 +318,74 @@ fun WideCard(title: String, subtitle: String, image: String, progress: Float, on
             Img(image, Modifier.fillMaxSize())
             if (progress > 0f) Progress(progress, Modifier.align(Alignment.BottomCenter).padding(8.dp).fillMaxWidth())
         }
-        Text(title, color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (subtitle.isNotBlank()) Text(subtitle, color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (subtitle.isNotBlank()) Text(subtitle, color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 /** Accent pill button (primary) or glass pill (secondary). */
+
+/**
+ * The stream is loading: a saffron arc turning around the channel's logo, instead of a black, silent screen.
+ * Shown only after a short beat, so a quick start never flashes it.
+ */
+@Composable
+fun BufferingRing(player: androidx.media3.exoplayer.ExoPlayer, modifier: Modifier = Modifier, logo: String = "") {
+    var buffering by remember { mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(player) {
+        val l = object : androidx.media3.common.Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) { buffering = state == androidx.media3.common.Player.STATE_BUFFERING }
+        }
+        buffering = player.playbackState == androidx.media3.common.Player.STATE_BUFFERING
+        player.addListener(l)
+        onDispose { player.removeListener(l) }
+    }
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(buffering) { if (buffering) { kotlinx.coroutines.delay(350); shown = true } else shown = false }
+    if (!shown) return
+    // Rotated as a layer: the arc is drawn once and only the layer turns, no redraw per frame.
+    val turn by androidx.compose.animation.core.rememberInfiniteTransition(label = "buffering").animateFloat(
+        0f, 360f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "turn",
+    )
+    Box(modifier.size(84.dp).clip(CircleShape).background(Hopla.Ground.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize().padding(6.dp).graphicsLayer { rotationZ = turn }) {
+            drawArc(Hopla.Accent, 0f, 100f, false, style = androidx.compose.ui.graphics.drawscope.Stroke(4.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        }
+        if (logo.isNotBlank()) Img(logo, Modifier.size(42.dp), ContentScale.Fit)
+    }
+}
+
+/**
+ * A soft halo in [color] (usually a channel logo's own colour, see [rememberMood]) behind the content, centred at
+ * ([x], [y]) as fractions of the box. Fades between channels; nothing is drawn when there is no colour.
+ */
+@Composable
+fun Modifier.glow(color: Color?, x: Float, y: Float, radius: Float = 0.6f, strength: Float = 0.3f): Modifier {
+    val c by androidx.compose.animation.animateColorAsState(color ?: Color.Transparent, androidx.compose.animation.core.tween(700), label = "glow")
+    return drawBehind {
+        if (c.alpha == 0f) return@drawBehind
+        drawRect(androidx.compose.ui.graphics.Brush.radialGradient(
+            listOf(c.copy(alpha = c.alpha * strength), c.copy(alpha = c.alpha * strength * 0.35f), Color.Transparent),
+            center = androidx.compose.ui.geometry.Offset(size.width * x, size.height * y), radius = size.width * radius,
+        ))
+    }
+}
+
+/** The player surface. Previews use a TextureView (rounded corners); full screen a SurfaceView, which the
+ *  hardware decoder draws into directly: fewer dropped frames on a Fire TV, especially on 50 fps sport. */
+@Composable
+fun PlayerSurface(player: androidx.media3.exoplayer.ExoPlayer, full: Boolean, modifier: Modifier = Modifier, update: (androidx.media3.ui.PlayerView) -> Unit = {}) {
+    androidx.compose.runtime.key(full) {
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { ctx ->
+                (android.view.LayoutInflater.from(ctx).inflate(if (full) R.layout.player_view_surface else R.layout.player_view, null) as androidx.media3.ui.PlayerView)
+                    .also { it.player = player }
+            },
+            update = update,
+            // The view going away lets go of the player; ExoPlayer only clears a surface that is still its own.
+            onRelease = { it.player = null },
+            modifier = modifier,
+        )
+    }
+}

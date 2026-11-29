@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -136,4 +139,38 @@ class ScreenshotTest {
     }
 
     @Test fun loading() = shot("11-chargement") { Loading(0.42f to "Téléchargement des films…") }
+
+    /** A fuller evening for the guide: programmes of uneven length over four hours. */
+    private val evening = Epg(channels.withIndex().associate { (i, ch) ->
+        val names = listOf("Journal", "Météo", "Le grand match", "Documentaire", "Série inédite", "Magazine", "Film du soir", "Talk-show")
+        var t = halfHour(now) - (i % 3) * 10 * 60_000L
+        ch.epgId to List(6) { k ->
+            val len = listOf(20, 35, 50, 90, 25, 60)[(i + k) % 6] * 60_000L
+            Programme(t, t + len, names[(i * 3 + k) % names.size], "Une soirée en direct, avec les invités du jour.").also { t += len }
+        }
+    })
+
+    @Test fun guide() = shot("12-guide") {
+        GuideScreen(player(), catalog.visible(GroupFilter()).live, channels.withIndex().associate { it.value to it.index + 1 }, History(prefs), evening, now,
+            PreviewSound.OFF, nav) {}
+    }
+
+    @Test fun guideAhead() = shot("13-guide-plus-tard", listOf(Key.DirectionDown, Key.DirectionRight, Key.DirectionRight, Key.DirectionRight)) {
+        GuideScreen(player(), catalog.visible(GroupFilter()).live, channels.withIndex().associate { it.value to it.index + 1 }, History(prefs), evening, now,
+            PreviewSound.OFF, nav) {}
+    }
+
+    @Test fun liveFull() = shot("14-plein-ecran") {
+        LiveScreen(player(), catalog.visible(GroupFilter()).live, prefs, History(prefs), epg, now, PreviewSound.OFF, channels[2], nav)
+    }
+
+    @Test fun screensaver() = shot("15-veille") {
+        Screensaver(movies.take(3).map { Showcase(it.title, "", it) }) {}
+    }
+
+    @Test fun reminder() = shot("16-rappel") {
+        Box(Modifier.fillMaxSize()) {
+            ReminderBanner(Reminder("x", "beIN Sports 1", "Le grand match", now + 60_000), "", {}, {}, Modifier.align(Alignment.TopEnd).padding(24.dp))
+        }
+    }
 }

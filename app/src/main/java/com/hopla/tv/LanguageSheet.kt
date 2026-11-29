@@ -137,7 +137,7 @@ fun LanguageSheet(player: ExoPlayer, prefs: SharedPreferences, modifier: Modifie
             Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(Hopla.AccentSoft).padding(12.dp),
         ) {
             Text("Hopla garde ces choix pour les prochaines chaînes et les prochains épisodes.",
-                color = Hopla.Text, fontFamily = Hopla.Body, fontSize = 11.5.sp, lineHeight = 16.sp)
+                color = Hopla.Text, fontFamily = Hopla.Body, fontSize = 12.sp, lineHeight = 16.sp)
         }
     }
 }

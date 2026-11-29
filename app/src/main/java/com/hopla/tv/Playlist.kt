@@ -22,7 +22,8 @@ import org.xmlpull.v1.XmlPullParser
 
 const val USER_AGENT = "Hopla/0.2"
 
-data class Channel(val name: String, val group: String, val url: String, val logo: String = "", val epgId: String = "")
+/** [archive]: days of replay the panel keeps for this channel (Xtream tv_archive), 0 when it keeps none. */
+data class Channel(val name: String, val group: String, val url: String, val logo: String = "", val epgId: String = "", val archive: Int = 0)
 data class Movie(val id: String, val name: String, val group: String, val poster: String, val url: String, val added: Long, val rating: String, val year: Int = 0) {
     /** [name] as the provider wrote it stays the stored key; screens show [title] and [tags]. */
     // Computed when shown, never stored: two lazy holders per title cost 13 MB with 161 000 films.
@@ -63,6 +64,16 @@ data class Xtream(val base: String, val user: String, val pass: String) {
     val secret get() = "/${enc(user)}/${enc(pass)}/"
     fun movie(id: Any?, ext: String) = path("movie", id, ext)
     fun episode(id: Any?, ext: String) = path("series", id, ext)
+
+    /**
+     * Replay of [ch] from [start] for [minutes]: the panel's /timeshift/ address. Its clock is the server's
+     * ([zone], from account.json), not the TV's. Null for a channel whose address carries no stream id.
+     */
+    fun timeshift(ch: Channel, start: Long, minutes: Int, zone: String): String? {
+        val id = ch.url.substringAfterLast('/').substringBefore('.').takeIf { it.isNotEmpty() && it.all(Char::isDigit) } ?: return null
+        val f = SimpleDateFormat("yyyy-MM-dd:HH-mm", Locale.US).apply { if (zone.isNotBlank()) timeZone = TimeZone.getTimeZone(zone) }
+        return "$base/timeshift/${enc(user)}/${enc(pass)}/$minutes/${f.format(java.util.Date(start))}/$id.ts"
+    }
 }
 
 private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
@@ -182,7 +193,8 @@ fun parseLive(json: Reader, cats: Map<String, String>, x: Xtream, ext: String): 
     val pool = HashMap<String, String>()
     fun shared(s: String) = pool.getOrPut(s) { s }
     return mapObjects(json) {
-        Channel(it.str("name"), cats[it.str("category_id")].orEmpty(), x.live(it.str("stream_id"), ext), shared(it.str("stream_icon")), shared(guideId(it.str("epg_channel_id"))))
+        val archive = if (it.str("tv_archive") == "1") it.str("tv_archive_duration").toIntOrNull()?.coerceAtLeast(1) ?: 1 else 0
+        Channel(it.str("name"), cats[it.str("category_id")].orEmpty(), x.live(it.str("stream_id"), ext), shared(it.str("stream_icon")), shared(guideId(it.str("epg_channel_id"))), archive)
     }.filterNot { isSeparator(it.name) }
 }
 
@@ -300,6 +312,9 @@ class Epg(private val byId: Map<String, List<Programme>>) {
     fun now(ch: Channel, t: Long) = byId[ch.epgId]?.firstOrNull { it.start <= t && t < it.stop }
     fun next(ch: Channel, t: Long) = byId[ch.epgId]?.firstOrNull { it.start > t }
     fun upcoming(ch: Channel, t: Long, n: Int = 3) = byId[ch.epgId].orEmpty().filter { it.start > t }.take(n)
+    /** Everything the guide kept for [ch], in time order (the guide screen's row). */
+    fun all(ch: Channel): List<Programme> = byId[ch.epgId].orEmpty()
+    fun has(ch: Channel) = byId[ch.epgId]?.isNotEmpty() == true
     val size get() = byId.size
     companion object { val EMPTY = Epg(emptyMap()) }
 }
@@ -319,11 +334,11 @@ internal class XmltvClock {
 
 /**
  * Streaming XMLTV parser. Guides of big providers weigh hundreds of MB and cover tens of thousands of
- * channels, while the app only ever shows "now" and "next": keep the channels we have ([wanted], all when
+ * channels, while the app shows at most one evening (the guide screen): keep the channels we have ([wanted], all when
  * empty), 1 h back to 6 h ahead, at most [PER_CHANNEL] programmes each, short descriptions, and one copy of
  * each repeated text. Keeping 39 hours with full descriptions ran a Fire TV out of memory.
  */
-private const val PER_CHANNEL = 6
+private const val PER_CHANNEL = 10 // 6 was enough for "now / next"; the guide screen needs the evening
 private const val DESC_MAX = 240
 
 fun parseXmltv(p: XmlPullParser, wanted: Set<String>, now: Long): Epg {
@@ -529,13 +544,15 @@ class Source(val link: String, root: File) {
 // ---------------------------------------------------------------- subscription
 
 /** What the panel says about the subscription. [expires] in ms, null when it never ends. */
-data class Account(val expires: Long?, val maxConnections: Int, val trial: Boolean)
+/** [zone] is the server's time zone ("Europe/Paris"), which replay addresses are written in. */
+data class Account(val expires: Long?, val maxConnections: Int, val trial: Boolean, val zone: String = "")
 
 fun parseAccount(json: String): Account? {
     val info = JSONObject(json).optJSONObject("user_info") ?: return null
     // Panels send seconds as a string or a number, and "null", 0 or nothing for an unlimited account.
     val exp = info.opt("exp_date")?.toString()?.trim()?.toLongOrNull()?.takeIf { it > 0 }?.times(1000)
-    return Account(exp, info.optString("max_connections").toIntOrNull() ?: 0, info.optString("is_trial") == "1")
+    val zone = JSONObject(json).optJSONObject("server_info")?.optString("timezone").orEmpty()
+    return Account(exp, info.optString("max_connections").toIntOrNull() ?: 0, info.optString("is_trial") == "1", zone)
 }
 
 /** Whole days from [now] to the end of the subscription (negative once it has ended), null when unlimited. */

@@ -201,7 +201,7 @@ fun SideMenu(
             }
             // The name of the tab under the remote, so icons alone never leave anyone guessing.
             Text(tab ?: nav.current.label, Modifier.padding(start = 12.dp), color = if (tab != null) Hopla.Text else Hopla.TextDim,
-                fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp)
+                fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
 
             if (switcher) {
                 Spacer(Modifier.height(4.dp))
@@ -217,7 +217,7 @@ fun SideMenu(
                     Spacer(Modifier.weight(1f))
                     // Plain text, not a row: nothing to do with it, so the focus never stops there.
                     Text(a.label(now), Modifier.padding(horizontal = 12.dp), color = if (soon) Hopla.Live else Hopla.TextDim,
-                        fontFamily = Hopla.Body, fontWeight = if (soon) FontWeight.Bold else FontWeight.Medium, fontSize = 11.5.sp, lineHeight = 15.sp)
+                        fontFamily = Hopla.Body, fontWeight = if (soon) FontWeight.Bold else FontWeight.Medium, fontSize = 12.sp, lineHeight = 15.sp)
                 }
             } else {
                 Spacer(Modifier.height(4.dp))
@@ -242,11 +242,11 @@ fun SideMenu(
                         fontFamily = Hopla.Body, fontWeight = if (query.isBlank()) FontWeight.Normal else FontWeight.SemiBold, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (query.isNotBlank() && !editing) FocusRow(onClick = { onQuery("") }, shape = RoundedCornerShape(13.dp), modifier = Modifier.fillMaxWidth().height(32.dp)) { f ->
-                    Text("Effacer la recherche", Modifier.padding(start = 12.dp), color = if (f) Hopla.OnAccent else Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 11.5.sp)
+                    Text("Effacer la recherche", Modifier.padding(start = 12.dp), color = if (f) Hopla.OnAccent else Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 12.sp)
                 }
                 if (categories.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
-                    if (onPin != null) Text("Appui long OK : épingler en haut", Modifier.padding(start = 12.dp, bottom = 2.dp), color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 10.5.sp)
+                    if (onPin != null) Text("Appui long OK : épingler en haut", Modifier.padding(start = 12.dp, bottom = 2.dp), color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 12.sp)
                     Pivot(0.35f) {
                         LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             itemsIndexed(categories) { i, c ->
@@ -288,12 +288,12 @@ private fun MenuRow(label: String, icon: androidx.compose.ui.graphics.vector.Ima
 @Composable
 fun SortChips(sorts: List<Sort>, sort: Sort, onSort: (Sort) -> Unit, modifier: Modifier = Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Trier", Modifier.padding(end = 4.dp), color = Hopla.TextDim, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+        Text("Trier", Modifier.padding(end = 4.dp), color = Hopla.TextDim, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
         sorts.forEach { s ->
             val on = s == sort
             FocusRow(onClick = { onSort(s) }, shape = CircleShape, idle = if (on) Hopla.AccentSoft else Hopla.Chip, modifier = Modifier.height(26.dp)) { f ->
                 Text(s.label, Modifier.padding(horizontal = 12.dp), color = if (f) Hopla.OnAccent else if (on) Hopla.Accent else Hopla.Text,
-                    fontFamily = Hopla.Body, fontWeight = if (on || f) FontWeight.Bold else FontWeight.Medium, fontSize = 11.sp)
+                    fontFamily = Hopla.Body, fontWeight = if (on || f) FontWeight.Bold else FontWeight.Medium, fontSize = 12.sp)
             }
         }
     }

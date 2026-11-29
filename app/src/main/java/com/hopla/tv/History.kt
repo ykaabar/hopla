@@ -29,7 +29,7 @@ class History(private val prefs: SharedPreferences) {
         val id = Integer.toHexString(link.trim().hashCode())
         if (prefs.getString("historyFor", null) == id) return
         val e = prefs.edit().putString("historyFor", id)
-        listOf("resume", "recentLive", "favorites", "last", "group").forEach { e.remove(it) }
+        listOf("resume", "recentLive", "favorites", "last", "group", "reminders").forEach { e.remove(it) }
         prefs.all.keys.filter { it.startsWith("pos:") || it.startsWith("dur:") }.forEach { e.remove(it) }
         e.apply()
     }
@@ -103,6 +103,31 @@ class History(private val prefs: SharedPreferences) {
         return added
     }
 
+    // ---- reminders: a programme the household wants to be told about just before it starts
+
+    fun reminders(): List<Reminder> = objects("reminders").map {
+        Reminder(unmask(it.optString("url")), it.optString("channel"), it.optString("title"), it.optLong("start"))
+    }
+
+    /** Adds or removes [r]; returns true when it is now set. Reminders more than an hour old are dropped. */
+    fun toggleReminder(r: Reminder): Boolean {
+        val list = reminders()
+        val had = list.any { it.same(r) }
+        writeReminders(if (had) list.filterNot { it.same(r) } else list + r)
+        return !had
+    }
+
+    fun dropReminder(r: Reminder) = writeReminders(reminders().filterNot { it.same(r) })
+
+    private fun writeReminders(list: List<Reminder>) {
+        val old = System.currentTimeMillis() - 3_600_000L
+        val a = JSONArray()
+        list.filter { it.start > old }.forEach {
+            a.put(JSONObject().put("url", mask(it.url)).put("channel", it.channel).put("title", it.title).put("start", it.start))
+        }
+        prefs.edit().putString("reminders", a.toString()).apply()
+    }
+
     // ---- storage helpers
 
     private fun strings(key: String): List<String> = prefs.getString(key, null)?.let { s ->
@@ -114,4 +139,9 @@ class History(private val prefs: SharedPreferences) {
     private fun objects(key: String): List<JSONObject> = prefs.getString(key, null)?.let { s ->
         runCatching { JSONArray(s).let { a -> (0 until a.length()).map { a.getJSONObject(it) } } }.getOrNull()
     }.orEmpty()
+}
+
+/** A programme to announce: [url] of its channel, [start] in ms. */
+data class Reminder(val url: String, val channel: String, val title: String, val start: Long) {
+    fun same(o: Reminder) = url == o.url && start == o.start
 }
