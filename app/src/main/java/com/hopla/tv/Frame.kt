@@ -42,6 +42,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalContext
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /*
  * "Plein cadre": one thing owns the screen. The picture fills the TV under soft black scrims, the words sit
@@ -53,13 +65,66 @@ import androidx.compose.ui.unit.sp
 fun FullBackdrop(url: String) {
     // The app's night blue, not pure black: going from the lists to a film no longer flashes darker.
     val g = Hopla.Ground
+    // The picture's own colour spills out under the text, very softly: a Christmas film warms the screen, a
+    // thriller cools it. Fades from one title to the next.
+    val mood by animateColorAsState(rememberMood(url) ?: Color.Transparent, tween(900), label = "mood")
     Box(Modifier.fillMaxSize().background(g)) {
         Crossfade(url, Modifier.fillMaxSize(), animationSpec = tween(450), label = "backdrop") { Img(it, Modifier.fillMaxSize()) }
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to g.copy(alpha = 0.9f), 0.5f to g.copy(alpha = 0.45f), 0.78f to Color.Transparent)))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to g.copy(alpha = 0.94f))))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to g.copy(alpha = 0.55f), 0.18f to Color.Transparent)))
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0.8f to Color.Transparent, 1f to g.copy(alpha = 0.6f))))
+        Box(Modifier.fillMaxSize().drawBehind {
+            if (mood.alpha == 0f) return@drawBehind
+            drawRect(Brush.radialGradient(
+                listOf(mood.copy(alpha = mood.alpha * 0.34f), mood.copy(alpha = mood.alpha * 0.12f), Color.Transparent),
+                center = Offset(size.width * 0.18f, size.height * 0.98f), radius = size.width * 0.8f,
+            ))
+        })
     }
+}
+
+/**
+ * The colour of a picture, made pleasant on a dark screen: an average that favours vivid pixels, then a calm
+ * saturation and brightness. Null while loading, for a missing picture, or one with no colour to speak of.
+ */
+@Composable
+fun rememberMood(url: String): Color? {
+    val context = LocalContext.current
+    val mood by produceState<Color?>(null, url) {
+        value = null
+        if (url.isBlank()) return@produceState
+        value = withContext(Dispatchers.IO) { runCatching { moodOf(context, url) }.getOrNull() }
+    }
+    return mood
+}
+
+private val moodMemo = object : LinkedHashMap<String, Int>(64, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>?) = size > 200
+}
+
+private suspend fun moodOf(context: Context, url: String): Color? {
+    synchronized(moodMemo) { moodMemo[url] }?.let { return if (it == 0) null else Color(it) }
+    // A 24-pixel copy is plenty for a colour and costs nothing next to the full picture.
+    val request = ImageRequest.Builder(context).data(url).size(24, 24).allowHardware(false).build()
+    val bitmap = (context.imageLoader.execute(request) as? SuccessResult)?.image?.toBitmap() ?: return null
+    var r = 0.0; var gr = 0.0; var b = 0.0; var weight = 0.0
+    val hsv = FloatArray(3)
+    for (x in 0 until bitmap.width) for (y in 0 until bitmap.height) {
+        val c = bitmap.getPixel(x, y)
+        android.graphics.Color.colorToHSV(c, hsv)
+        val w = 0.05 + hsv[1] * hsv[2] // vivid, lit pixels count most
+        r += android.graphics.Color.red(c) * w; gr += android.graphics.Color.green(c) * w; b += android.graphics.Color.blue(c) * w; weight += w
+    }
+    if (weight == 0.0) return null
+    android.graphics.Color.colorToHSV(android.graphics.Color.rgb((r / weight).toInt(), (gr / weight).toInt(), (b / weight).toInt()), hsv)
+    val argb = if (hsv[1] < 0.12f) 0 else {
+        hsv[1] = (hsv[1] * 1.25f).coerceIn(0.35f, 0.75f)
+        hsv[2] = 0.7f
+        android.graphics.Color.HSVToColor(hsv)
+    }
+    synchronized(moodMemo) { moodMemo[url] = argb }
+    return if (argb == 0) null else Color(argb)
 }
 
 /** One round action of the right rail. [engaged] fills it in the accent (in my list, favourite). */

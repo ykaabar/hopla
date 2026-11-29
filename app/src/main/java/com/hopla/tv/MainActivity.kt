@@ -4,6 +4,16 @@ import android.content.SharedPreferences
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -295,29 +305,56 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
         val p = playing
         when {
             p != null -> VodPlayer(player, prefs, history, p.first, p.second, p.third) { playing = null }
-            movie != null -> MovieDetail(movie!!, src, history) { item, fromStart -> playing = Triple(listOf(item), 0, fromStart) }
-            show != null -> ShowDetail(show!!, src, history) { queue, i -> playing = Triple(queue, i, false) }
-            section == Section.HOME -> HomeScreen(
-                player, cat, history, numbers, epg, now, previewSound, nav,
-                onChannel = { liveStart = it; section = Section.LIVE },
-                onPlay = { playing = Triple(listOf(it), 0, false) },
-                onMovie = { movie = it }, onShow = { show = it },
-            )
-            section == Section.LIVE -> key(liveStart) { LiveScreen(player, cat.live, prefs, history, epg, now, previewSound, liveStart, nav) }
-            section == Section.MOVIES -> movieTiles.let { list ->
-                if (list == null) Loading() else saved.SaveableStateProvider("movies") {
-                    VodHub(list, remember(list) { list.filter { it.progress > 0f } }, prefs, history, "gm:", "sortMovies", "Rechercher un film", spotOf = { t ->
-                        val info = src.movieInfo(t.key.removePrefix("m:"))
-                        Spot(info.backdrop, info.plot, info.genre, fmtDuration(info.duration))
-                    }, nav = nav) { t -> movie = moviesById[t.key.removePrefix("m:")] }
-                }
-            }
-            section == Section.SHOWS -> showTiles.let { list ->
-                val resumeIds = remember(cat, playing == null) { history.resume().map { it.showId }.toSet() }
-                if (list == null) Loading() else saved.SaveableStateProvider("shows") {
-                    VodHub(list, remember(list, resumeIds) { list.filter { it.key.removePrefix("s:") in resumeIds } }, prefs, history, "gs:", "sortShows", "Rechercher une série", spotOf = { t ->
-                        showsById[t.key.removePrefix("s:")]?.let { Spot(it.backdrop, it.plot, it.genre, "") }
-                    }, nav = nav) { t -> show = showsById[t.key.removePrefix("s:")] }
+            // A film or series page grows out of the poster that opened it, and shrinks back into it on Back
+            // (CardOrigin remembers where that poster was). Everything else changes at once, as before.
+            else -> AnimatedContent(
+                movie ?: show,
+                transitionSpec = {
+                    val o = CardOrigin.origin
+                    val k = CardOrigin.scale
+                    val ease = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+                    when {
+                        initialState == null && targetState != null ->
+                            (scaleIn(tween(460, easing = ease), initialScale = k, transformOrigin = o) + fadeIn(tween(220))) togetherWith fadeOut(tween(300))
+                        initialState != null && targetState == null ->
+                            (fadeIn(tween(320, delayMillis = 60)) togetherWith (scaleOut(tween(380, easing = ease), targetScale = k, transformOrigin = o) + fadeOut(tween(300, delayMillis = 80))))
+                                .apply { targetContentZIndex = -1f } // the page shrinks above the list it returns to
+                        else -> EnterTransition.None togetherWith ExitTransition.None
+                    }
+                },
+                contentKey = { when (it) { is Movie -> "m:" + it.id; is Show -> "s:" + it.id; else -> "" } },
+                label = "page",
+            ) { page ->
+                when (page) {
+                    is Movie -> MovieDetail(page, src, history) { item, fromStart -> playing = Triple(listOf(item), 0, fromStart) }
+                    is Show -> ShowDetail(page, src, history) { queue, i -> playing = Triple(queue, i, false) }
+                    else -> Box(Modifier.fillMaxSize().background(Hopla.Ground)) {
+                        when {
+                        section == Section.HOME -> HomeScreen(
+                            player, cat, history, numbers, epg, now, previewSound, nav,
+                            onChannel = { liveStart = it; section = Section.LIVE },
+                            onPlay = { playing = Triple(listOf(it), 0, false) },
+                            onMovie = { movie = it }, onShow = { show = it },
+                        )
+                        section == Section.LIVE -> key(liveStart) { LiveScreen(player, cat.live, prefs, history, epg, now, previewSound, liveStart, nav) }
+                        section == Section.MOVIES -> movieTiles.let { list ->
+                            if (list == null) Loading() else saved.SaveableStateProvider("movies") {
+                                VodHub(list, remember(list) { list.filter { it.progress > 0f } }, prefs, history, "gm:", "sortMovies", "Rechercher un film", spotOf = { t ->
+                                    val info = src.movieInfo(t.key.removePrefix("m:"))
+                                    Spot(info.backdrop, info.plot, info.genre, fmtDuration(info.duration))
+                                }, nav = nav) { t -> movie = moviesById[t.key.removePrefix("m:")] }
+                        }
+                    }
+                    section == Section.SHOWS -> showTiles.let { list ->
+                        val resumeIds = remember(cat, playing == null) { history.resume().map { it.showId }.toSet() }
+                        if (list == null) Loading() else saved.SaveableStateProvider("shows") {
+                            VodHub(list, remember(list, resumeIds) { list.filter { it.key.removePrefix("s:") in resumeIds } }, prefs, history, "gs:", "sortShows", "Rechercher une série", spotOf = { t ->
+                                showsById[t.key.removePrefix("s:")]?.let { Spot(it.backdrop, it.plot, it.genre, "") }
+                            }, nav = nav) { t -> show = showsById[t.key.removePrefix("s:")] }
+                        }
+                    }
+                        }
+                    }
                 }
             }
         }

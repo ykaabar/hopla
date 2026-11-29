@@ -53,6 +53,9 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -80,15 +83,61 @@ fun FocusCard(
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     LaunchedEffect(focused) { if (focused) onFocus() }
-    val scale by animateFloatAsState(if (focused) 1.06f else 1f, label = "card-lift")
+    // The card under the remote floats: it rises on a soft spring, casts a shadow, and a sheen of light crosses it
+    // once as it arrives. The others stay flat, so the eye finds it without a thick frame.
+    val springy = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.62f, stiffness = 420f)
+    val scale by animateFloatAsState(if (focused) 1.08f else 1f, springy, label = "card-lift")
+    val lift by animateDpAsState(if (focused) 22.dp else 0.dp, label = "card-shadow")
+    val sheen = remember { androidx.compose.animation.core.Animatable(-1f) }
+    LaunchedEffect(focused) {
+        if (focused) { sheen.snapTo(-0.6f); sheen.animateTo(1.6f, androidx.compose.animation.core.tween(750)) } else sheen.snapTo(-1f)
+    }
+    // Where the card sits on screen, kept so an opened title can grow out of it (see [CardOrigin]).
+    var bounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    val window = androidx.compose.ui.platform.LocalWindowInfo.current
+    val cardShape = shape // inside graphicsLayer, "shape" would mean the layer's own
     Box(
         modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .onGloballyPositioned { bounds = it.boundsInWindow() }
+            .graphicsLayer {
+                scaleX = scale; scaleY = scale
+                shadowElevation = lift.toPx(); this.shape = cardShape; clip = false
+                ambientShadowColor = Color.Black; spotShadowColor = Color.Black
+            }
             .clip(shape)
             .background(tile)
-            .border(if (focused) 3.dp else 0.dp, if (focused) Hopla.Accent else Color.Transparent, shape)
-            .clickable(interactionSource = source, indication = null, onClick = onClick),
-    ) { content(focused) }
+            .clickable(interactionSource = source, indication = null) {
+                val size = window.containerSize
+                if (size.width > 0 && size.height > 0) CardOrigin.set(bounds, size.width.toFloat(), size.height.toFloat())
+                onClick()
+            },
+    ) {
+        content(focused)
+        if (sheen.value > -1f) Box(Modifier.matchParentSize().drawWithContent {
+            val x = sheen.value * size.width
+            drawRect(androidx.compose.ui.graphics.Brush.linearGradient(
+                0f to Color.Transparent, 0.5f to Color.White.copy(alpha = 0.22f), 1f to Color.Transparent,
+                start = androidx.compose.ui.geometry.Offset(x - size.width * 0.35f, 0f),
+                end = androidx.compose.ui.geometry.Offset(x + size.width * 0.35f, size.height),
+            ))
+        })
+        // A thin ring, not the old 3 dp frame: the lift and the shadow already say where the focus is.
+        if (focused) Box(Modifier.matchParentSize().border(2.dp, Hopla.Accent.copy(alpha = 0.9f), shape))
+    }
+}
+
+/**
+ * The card that was opened last, as a fraction of the screen: the page it opens grows out of that spot and
+ * shrinks back into it on Back.
+ */
+object CardOrigin {
+    var origin = androidx.compose.ui.graphics.TransformOrigin.Center; private set
+    var scale = 0.3f; private set
+    fun set(r: androidx.compose.ui.geometry.Rect, w: Float, h: Float) {
+        if (r.isEmpty) return
+        origin = androidx.compose.ui.graphics.TransformOrigin((r.center.x / w).coerceIn(0f, 1f), (r.center.y / h).coerceIn(0f, 1f))
+        scale = (r.height / h).coerceIn(0.15f, 0.6f)
+    }
 }
 
 /** Remote image. A missing or broken image shows [fallback] (usually the name) instead of an empty card. */
