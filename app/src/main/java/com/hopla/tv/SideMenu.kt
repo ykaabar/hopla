@@ -205,7 +205,7 @@ fun SideMenu(
 
             if (switcher) {
                 Spacer(Modifier.height(4.dp))
-                val rows = listOf(Triple("Rafraîchir la playlist", Icons.Restart, nav.refresh)) + + Triple("Catégories masquées", Icons.Lock, nav.categories) +
+                val rows = listOf(Triple("Rafraîchir la playlist", Icons.Restart, nav.refresh)) + Triple("Catégories masquées", Icons.Lock, nav.categories) +
                     Triple("Paramètres", Icons.Settings, nav.settings) +
                     listOfNotNull(nav.update?.let { (label, go) -> Triple(label, Icons.Plus, go) })
                 rows.forEachIndexed { i, (label, icon, go) ->
