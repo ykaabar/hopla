@@ -112,7 +112,9 @@ class ScreenshotTest {
     }
 
     @Test fun movie() = shot("05-film") {
-        MovieDetail(movies[0], Source("http://127.0.0.1:9/player_api.php?username=a&password=b", context.cacheDir), History(prefs)) { _, _ -> }
+        val sequels = listOf(Movie("90", "FR - Le Grand Voyage 2 (2024)", "Drame", "", "http://127.0.0.1:9/movie/90.mkv", now, "7.1", 2024),
+            Movie("91", "FR - Le Grand Voyage : Le Retour (2026)", "Drame", "", "http://127.0.0.1:9/movie/91.mkv", now, "6.4", 2026))
+        MovieDetail(movies[0], Source("http://127.0.0.1:9/player_api.php?username=a&password=b", context.cacheDir), History(prefs), movies + sequels) { _, _ -> }
     }
 
     @Test fun categories() = shot("06-categories") { CategoriesScreen(catalog, prefs, GroupFilter()) {} }

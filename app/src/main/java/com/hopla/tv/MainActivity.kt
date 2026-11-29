@@ -291,14 +291,16 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
         }
     }
     // Shelves ready before the household gets to Films or Séries.
-    LaunchedEffect(movieTiles) { movieTiles?.let { t -> withContext(Dispatchers.Default) { shelvesOf("gm:", t, t.filter { it.progress > 0f }) } } }
+    LaunchedEffect(movieTiles) {
+        movieTiles?.let { t -> withContext(Dispatchers.Default) { noteBatch(prefs, "gm:", t); shelvesOf("gm:", t, t.filter { it.progress > 0f }, newSince(prefs, "gm:")) } }
+    }
     val showTiles by produceState<List<Tile>?>(null, cat) {
         value = withContext(Dispatchers.Default) { cat.shows.map { Tile("s:${it.id}", it.name, it.group, it.cover, it.added, it.rating.toDoubleOrNull() ?: 0.0, it.year) } }
     }
     LaunchedEffect(showTiles) {
         showTiles?.let { t ->
             val ids = history.resume().map { it.showId }.toSet()
-            withContext(Dispatchers.Default) { shelvesOf("gs:", t, t.filter { it.key.removePrefix("s:") in ids }) }
+            withContext(Dispatchers.Default) { noteBatch(prefs, "gs:", t); shelvesOf("gs:", t, t.filter { it.key.removePrefix("s:") in ids }, newSince(prefs, "gs:")) }
         }
     }
     Box(Modifier.fillMaxSize().background(Hopla.Ground)) {
@@ -326,7 +328,7 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
                 label = "page",
             ) { page ->
                 when (page) {
-                    is Movie -> MovieDetail(page, src, history) { item, fromStart -> playing = Triple(listOf(item), 0, fromStart) }
+                    is Movie -> MovieDetail(page, src, history, cat.movies, onOpen = { movie = it }) { item, fromStart -> playing = Triple(listOf(item), 0, fromStart) }
                     is Show -> ShowDetail(page, src, history) { queue, i -> playing = Triple(queue, i, false) }
                     else -> Box(Modifier.fillMaxSize().background(Hopla.Ground)) {
                         when {

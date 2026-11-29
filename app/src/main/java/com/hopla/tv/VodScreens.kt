@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -88,7 +89,12 @@ private fun Credits(cast: String, director: String) {
 }
 
 @Composable
-fun MovieDetail(movie: Movie, source: Source, history: History, onPlay: (Playable, fromStart: Boolean) -> Unit) {
+fun MovieDetail(
+    movie: Movie, source: Source, history: History, all: List<Movie> = emptyList(), onOpen: (Movie) -> Unit = {},
+    onPlay: (Playable, fromStart: Boolean) -> Unit,
+) {
+    // The rest of the saga, worked out off the main thread (one pass over the whole catalogue).
+    val saga by produceState(emptyList<Movie>(), movie, all) { value = withContext(Dispatchers.Default) { sagaOf(movie, all) } }
     val info by produceState<MovieInfo?>(null, movie) { value = withContext(Dispatchers.IO) { runCatching { source.movieInfo(movie.id) }.getOrNull() } }
     val playable = Playable(movie.url, movie.title, info?.year.orEmpty(), info?.backdrop?.ifEmpty { movie.poster } ?: movie.poster)
     val progress = history.progress(movie.url)
@@ -100,11 +106,11 @@ fun MovieDetail(movie: Movie, source: Source, history: History, onPlay: (Playabl
         FullBackdrop(info?.backdrop?.ifEmpty { movie.poster } ?: movie.poster)
         // Title, details and the actions in one column, low on the left: the eye and the remote stay in one place
         // (the actions used to sit alone on the far right).
-        Column(Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 44.dp).width(620.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(movie.title, color = Color.White, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 44.sp, lineHeight = 45.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 36.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(movie.title, Modifier.widthIn(max = 700.dp), color = Color.White, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 44.sp, lineHeight = 45.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
             Meta(stars(movie.rating), info?.year.orEmpty().ifEmpty { movie.year.takeIf { it > 0 }?.toString().orEmpty() }, info?.genre.orEmpty(), fmtDuration(info?.duration.orEmpty()), movie.tags)
             val plot = info?.plot.orEmpty()
-            if (plot.isNotBlank()) Text(plot, color = Color.White.copy(alpha = 0.86f), fontFamily = Hopla.Body, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            if (plot.isNotBlank()) Text(plot, Modifier.widthIn(max = 620.dp), color = Color.White.copy(alpha = 0.86f), fontFamily = Hopla.Body, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
             Credits(info?.cast.orEmpty(), info?.director.orEmpty())
             if (progress > 0f) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Progress(progress, Modifier.width(160.dp))
@@ -116,6 +122,19 @@ fun MovieDetail(movie: Movie, source: Source, history: History, onPlay: (Playabl
                 var inList by remember(movie.id) { mutableStateOf(history.isFavorite("m:${movie.id}")) }
                 ActionPill(if (inList) Icons.Check else Icons.Plus, if (inList) "Dans ma liste" else "Ma liste", { inList = history.toggleFavorite("m:${movie.id}") }, engaged = inList)
                 info?.trailer?.takeIf { it.isNotBlank() }?.let { url -> ActionPill(Icons.Trailer, "Bande-annonce", { openLink(context, url) }) }
+            }
+            if (saga.isNotEmpty()) Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Dans la même saga", color = Color.White, fontFamily = Hopla.Display, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Pivot(0f, 8.dp) {
+                    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 4.dp, end = 400.dp, top = 6.dp, bottom = 6.dp)) {
+                        items(saga.size) { i ->
+                            val m = saga[i]
+                            PosterCard(m.title + (if (m.year > 0) " (${m.year})" else ""), m.poster, onClick = { onOpen(m) },
+                                progress = history.progress(m.url), width = 84.dp, height = 126.dp)
+                        }
+                    }
+                }
             }
         }
     }

@@ -116,18 +116,45 @@ private val shelfMemo = HashMap<String, Triple<List<Tile>, List<Tile>, Shelves>>
  * The "À la une" shelves of one section ([kind]), worked out once per list and kept: sorting 161 000 films
  * took seconds on every visit. MainActivity warms it in the background as soon as the tiles exist.
  */
-fun shelvesOf(kind: String, tiles: List<Tile>, resume: List<Tile>): Shelves {
-    synchronized(shelfMemo) { shelfMemo[kind]?.takeIf { it.first === tiles && it.second == resume }?.let { return it.third } }
-    return buildShelves(tiles, resume, Sort.ADDED).also { synchronized(shelfMemo) { shelfMemo[kind] = Triple(tiles, resume, it) } }
+fun shelvesOf(kind: String, tiles: List<Tile>, resume: List<Tile>, since: Long = Long.MAX_VALUE): Shelves {
+    val key = "$kind$since"
+    synchronized(shelfMemo) { shelfMemo[key]?.takeIf { it.first === tiles && it.second == resume }?.let { return it.third } }
+    return buildShelves(tiles, resume, since).also { synchronized(shelfMemo) { shelfMemo.keys.removeAll { it.startsWith(kind) }; shelfMemo[key] = Triple(tiles, resume, it) } }
 }
 
-private fun buildShelves(tiles: List<Tile>, resume: List<Tile>, sort: Sort) = Shelves(buildList {
+private fun buildShelves(tiles: List<Tile>, resume: List<Tile>, since: Long) = Shelves(buildList {
     if (resume.isNotEmpty()) add("Reprendre" to resume)
+    if (since != Long.MAX_VALUE) {
+        val fresh = tiles.filter { it.added > since }
+        if (fresh.isNotEmpty()) add("Arrivés avec la dernière mise à jour" to sortTiles(fresh, Sort.ADDED).take(40))
+    }
     add("Ajoutés récemment" to sortTiles(tiles, Sort.ADDED).take(20))
     val rated = tiles.filter { it.rating > 0 }
     if (rated.isNotEmpty()) add("Les mieux notés" to sortTiles(rated, Sort.RATING).take(20))
     tiles.groupBy { it.group }.filterKeys { it.isNotBlank() }.forEach { (g, list) -> add(groupLabel(g) to sortTiles(list, Sort.ADDED).take(20)) }
 })
+
+/*
+ * "Arrivés avec la dernière mise à jour" without comparing 161 000 titles with the previous list: only the date of
+ * the newest title is kept. When a list comes with a newer one, the provider has added titles, and the new ones are
+ * those after the newest of the previous list. One pass over numbers, done off the main thread.
+ */
+
+/** Titles added after this date (the provider's "added" value) came with the last update; MAX_VALUE: none known yet. */
+fun newSince(prefs: SharedPreferences, kind: String) = prefs.getLong("newSince$kind", Long.MAX_VALUE)
+
+/** Notes the newest title of a fresh list of [kind] ("gm:" films, "gs:" series). */
+fun noteBatch(prefs: SharedPreferences, kind: String, tiles: List<Tile>) {
+    var newest = 0L
+    for (t in tiles) if (t.added > newest) newest = t.added
+    if (newest <= 0L) return
+    val seen = prefs.getLong("newest$kind", 0L)
+    when {
+        // First list ever: everything would count as new, which says nothing. The shelf starts with the next update.
+        seen == 0L -> prefs.edit().putLong("newest$kind", newest).apply()
+        newest > seen -> prefs.edit().putLong("newest$kind", newest).putLong("newSince$kind", seen).apply()
+    }
+}
 
 /**
  * Films / Séries: a cinematic spotlight for whatever is focused, then either shelves ("À la une") or the
@@ -161,7 +188,7 @@ fun VodHub(
         if (searching && value == null) value = withContext(Dispatchers.Default) { tiles.map { it to searchKey(it.name) } }
     }
     // The curated shelves keep their own order: a name sort made "À la une" start with "24 Hours…".
-    val shelves by produceState<Shelves?>(null, tiles, resume) { value = withContext(Dispatchers.Default) { shelvesOf(pinPrefix, tiles, resume) } }
+    val shelves by produceState<Shelves?>(null, tiles, resume) { value = withContext(Dispatchers.Default) { shelvesOf(pinPrefix, tiles, resume, newSince(prefs, pinPrefix)) } }
     // One category (or the search results) at a time; categories change as the menu focus moves, so wait a beat.
     val grid by produceState<List<Tile>?>(null, tiles, group, sort, query, keyed) {
         value = null

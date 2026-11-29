@@ -99,6 +99,7 @@ fun SideMenu(
     val searchEdit = remember { FocusRequester() }
     val firstSection = remember { FocusRequester() }
     val top = remember { FocusRequester() }
+    val sectionHere = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
     val keyboard = LocalSoftwareKeyboardController.current
@@ -108,7 +109,7 @@ fun SideMenu(
     LaunchedEffect(entry) {
         if (entry == 0) return@LaunchedEffect
         val i = categories.indexOf(selected)
-        if (i >= 0) { list.scrollToItem(i); current.focusSoon() } else search.focusSoon()
+        if (i >= 0) { list.scrollToItem(i); current.focusSoon() } else if (categories.isEmpty()) sectionHere.focusSoon() else search.focusSoon()
     }
     LaunchedEffect(switcher) { if (switcher) firstSection.focusSoon() }
     // Fold once the focus is really gone (to the content): checked a beat later, because moving from the strip
@@ -175,25 +176,40 @@ fun SideMenu(
                 .padding(vertical = 16.dp, horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            FocusRow(onClick = { switcher = !switcher }, shape = RoundedCornerShape(13.dp), modifier = Modifier.fillMaxWidth().height(44.dp)) { f ->
-                Spacer(Modifier.width(10.dp))
-                Text("hopla", color = if (f) Hopla.OnAccent else Hopla.Text, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 23.sp)
-                Text(".", color = if (f) Hopla.OnAccent else Hopla.Accent, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 23.sp)
-                Spacer(Modifier.width(10.dp))
-                Text(nav.current.label, Modifier.weight(1f), color = if (f) Hopla.OnAccent else Hopla.TextDim, fontFamily = Hopla.Body,
-                    fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Icon(Icons.Chevron, null, Modifier.padding(end = 10.dp).size(14.dp), tint = if (f) Hopla.OnAccent else Hopla.TextDim)
+            // The sections are right there, one press each (they used to hide behind "hopla."); "⋯" holds the rest.
+            var tab by remember { mutableStateOf<String?>(null) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                nav.sections.forEach { sec ->
+                    val here = sec == nav.current
+                    FocusRow(
+                        onClick = { if (here) toContent() else nav.go(sec) }, onFocus = { tab = sec.label },
+                        shape = CircleShape, idle = if (here) Hopla.AccentSoft else Color.Transparent,
+                        modifier = (if (here) Modifier.focusRequester(sectionHere) else Modifier).onFocusChanged { if (!it.isFocused && tab == sec.label) tab = null }.size(42.dp),
+                    ) { f ->
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Icon(sec.icon, sec.label, Modifier.size(18.dp), tint = if (f) Hopla.OnAccent else if (here) Hopla.Accent else Hopla.TextDim)
+                        }
+                    }
+                }
+                FocusRow(onClick = { switcher = !switcher }, onFocus = { tab = "Plus" }, shape = CircleShape,
+                    idle = if (switcher) Hopla.AccentSoft else Color.Transparent,
+                    modifier = Modifier.onFocusChanged { if (!it.isFocused && tab == "Plus") tab = null }.size(42.dp)) { f ->
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("⋯", color = if (f) Hopla.OnAccent else Hopla.TextDim, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    }
+                }
             }
+            // The name of the tab under the remote, so icons alone never leave anyone guessing.
+            Text(tab ?: nav.current.label, Modifier.padding(start = 12.dp), color = if (tab != null) Hopla.Text else Hopla.TextDim,
+                fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp)
 
             if (switcher) {
                 Spacer(Modifier.height(4.dp))
-                val rows = nav.sections.map { Triple(it.label, it.icon) { nav.go(it) } } +
-                    Triple("Rafraîchir la playlist", Icons.Restart, nav.refresh) + Triple("Catégories masquées", Icons.Lock, nav.categories) +
+                val rows = listOf(Triple("Rafraîchir la playlist", Icons.Restart, nav.refresh)) + + Triple("Catégories masquées", Icons.Lock, nav.categories) +
                     Triple("Paramètres", Icons.Settings, nav.settings) +
                     listOfNotNull(nav.update?.let { (label, go) -> Triple(label, Icons.Plus, go) })
                 rows.forEachIndexed { i, (label, icon, go) ->
-                    val active = nav.sections.getOrNull(i) == nav.current
-                    MenuRow(label, icon, active, if (i == 0) Modifier.focusRequester(firstSection) else Modifier) { switcher = false; go() }
+                    MenuRow(label, icon, false, if (i == 0) Modifier.focusRequester(firstSection) else Modifier) { switcher = false; go() }
                 }
                 nav.account?.let { a ->
                     val now = System.currentTimeMillis()
