@@ -58,6 +58,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 
@@ -91,13 +93,14 @@ fun FocusCard(
 
 /** Remote image. A missing or broken image shows [fallback] (usually the name) instead of an empty card. */
 @Composable
-fun Img(url: String, modifier: Modifier = Modifier, scale: ContentScale = ContentScale.Crop, fallback: String = "") {
+fun Img(url: String, modifier: Modifier = Modifier, scale: ContentScale = ContentScale.Crop, fallback: String = "", fallbackSize: TextUnit = 13.sp) {
     var failed by remember(url) { mutableStateOf(url.isBlank()) }
     if (!failed) AsyncImage(model = url, contentDescription = null, modifier = modifier, contentScale = scale,
         onError = { failed = true })
+    // Side padding only: in a small logo box, padding on all sides left no height and cut the letters in half.
     else if (fallback.isNotBlank()) Box(modifier, contentAlignment = Alignment.Center) {
-        Text(fallback, Modifier.padding(8.dp), color = Hopla.TextDim, fontFamily = Hopla.Display, fontWeight = FontWeight.Bold,
-            fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Text(fallback, Modifier.padding(horizontal = 6.dp), color = Hopla.TextDim, fontFamily = Hopla.Display, fontWeight = FontWeight.Bold,
+            fontSize = fallbackSize, lineHeight = fallbackSize * 1.15f, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -241,15 +244,18 @@ fun PosterCard(
 
 /** Channel card: logo on glass, channel number badge. */
 @Composable
-fun ChannelCard(number: Int, channel: Channel, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.width(165.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+fun ChannelCard(number: Int, channel: Channel, onClick: () -> Unit, modifier: Modifier = Modifier, now: String = "") {
+    Column(modifier.width(165.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         FocusCard(onClick = onClick, modifier = Modifier.width(165.dp).height(93.dp), tile = Hopla.LogoTile) {
-            Img(channel.logo, Modifier.align(Alignment.Center).padding(horizontal = 30.dp, vertical = 18.dp).fillMaxSize(), ContentScale.Fit, fallback = channel.name)
+            // Without a logo, big initials: the full name already sits under the card.
+            Img(channel.logo, Modifier.align(Alignment.Center).padding(horizontal = 30.dp, vertical = 18.dp).fillMaxSize(), ContentScale.Fit,
+                fallback = initials(channel.name), fallbackSize = 24.sp)
             Text("$number", Modifier.padding(6.dp).clip(CircleShape).background(Hopla.Ground.copy(alpha = 0.6f)).padding(horizontal = 7.dp, vertical = 2.dp),
                 color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 10.sp)
         }
         Text(channel.name, color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (now.isNotBlank()) Text(now, color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

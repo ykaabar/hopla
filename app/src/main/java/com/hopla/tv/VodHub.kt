@@ -304,7 +304,7 @@ private fun LazyListScope.tiles(
     // No item keys: providers sometimes list the same title twice, and a repeated key crashes a lazy list.
     items(list.size) { i ->
         val t = list[i]
-        PosterCard(t.name, t.poster, onClick = { onOpen(t) },
+        PosterCard(cleanTitle(t.name), t.poster, onClick = { onOpen(t) },
             modifier = (if (i == 0 && first != null) Modifier.focusRequester(first) else Modifier)
                 .then(if (t.key == restoreKey) Modifier.focusRequester(restore) else Modifier),
             progress = t.progress, onFocus = { onFocus(t) }, width = PosterW, height = PosterH, showTitle = false)
@@ -325,7 +325,7 @@ private fun Grid(list: List<Tile>, first: FocusRequester, restoreKey: String?, r
         ) {
             items(list.size) { i ->
                 val t = list[i]
-                PosterCard(t.name, t.poster, onClick = { onOpen(t) },
+                PosterCard(cleanTitle(t.name), t.poster, onClick = { onOpen(t) },
                     modifier = (if (i == 0) Modifier.focusRequester(first) else Modifier)
                         .then(if (t.key == restoreKey) Modifier.focusRequester(restore) else Modifier),
                     progress = t.progress, onFocus = { onFocus(t) }, width = PosterW, height = PosterH, showTitle = false)

@@ -142,13 +142,20 @@ fun SideMenu(
                 .focusable()
                 .padding(vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row {
+            Row(Modifier.padding(bottom = 6.dp)) {
                 Text("h", color = Hopla.Text, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 25.sp)
                 Text(".", color = Hopla.Accent, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 25.sp)
             }
-            Icon(nav.current.icon, nav.current.label, Modifier.size(18.dp), tint = Hopla.Accent)
+            // Every section is shown, the current one on a soft accent dot, so the household sees where else it can go.
+            nav.sections.forEach { sec ->
+                val here = sec == nav.current
+                Box(Modifier.size(34.dp).clip(CircleShape).background(if (here) Hopla.AccentSoft else Color.Transparent), contentAlignment = Alignment.Center) {
+                    Icon(sec.icon, sec.label, Modifier.size(18.dp), tint = if (here) Hopla.Accent else Hopla.TextDim)
+                }
+            }
+            Box(Modifier.width(22.dp).height(1.dp).background(Hopla.Chip))
             Icon(Icons.Search, "Rechercher", Modifier.size(18.dp), tint = if (query.isNotBlank()) Hopla.Accent else Hopla.TextDim)
         }
 

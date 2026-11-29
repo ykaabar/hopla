@@ -21,6 +21,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 import java.io.File
 
 /**
@@ -74,6 +76,8 @@ class ScreenshotTest {
         rule.mainClock.autoAdvance = false
         rule.setContent { Box(Modifier.fillMaxSize().background(Hopla.Ground)) { content() } }
         rule.mainClock.advanceTimeBy(1_500)
+        // The side menu ignores focus in a screen's first 800 ms (Android clock, which the Compose clock does not move).
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(2))
         keys.forEach { k ->
             rule.onRoot().performKeyInput { pressKey(k) }
             rule.mainClock.advanceTimeBy(600)

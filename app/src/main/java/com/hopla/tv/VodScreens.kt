@@ -98,18 +98,25 @@ fun MovieDetail(movie: Movie, source: Source, history: History, onPlay: (Playabl
 
     Box(Modifier.fillMaxSize()) {
         FullBackdrop(info?.backdrop?.ifEmpty { movie.poster } ?: movie.poster)
-        Column(Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 48.dp).width(600.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Title, details and the actions in one column, low on the left: the eye and the remote stay in one place
+        // (the actions used to sit alone on the far right).
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 44.dp).width(620.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(movie.title, color = Color.White, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 44.sp, lineHeight = 45.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
             Meta(stars(movie.rating), info?.year.orEmpty().ifEmpty { movie.year.takeIf { it > 0 }?.toString().orEmpty() }, info?.genre.orEmpty(), fmtDuration(info?.duration.orEmpty()), movie.tags)
-            Text(info?.plot.orEmpty(), color = Color.White.copy(alpha = 0.86f), fontFamily = Hopla.Body, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            val plot = info?.plot.orEmpty()
+            if (plot.isNotBlank()) Text(plot, color = Color.White.copy(alpha = 0.86f), fontFamily = Hopla.Body, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
             Credits(info?.cast.orEmpty(), info?.director.orEmpty())
-            if (progress > 0f) Text("Arrêté à ${fmt(history.position(movie.url))}", color = Hopla.Accent, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-        }
-        Column(Modifier.align(Alignment.CenterEnd).padding(end = 40.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            RailButton(Icons.Play, if (progress > 0f) "Reprendre" else "Regarder", { onPlay(playable, false) }, Modifier.focusRequester(first))
-            if (progress > 0f) RailButton(Icons.Restart, "Du début", { onPlay(playable, true) })
-            ListRail(history, "m:${movie.id}")
-            info?.trailer?.takeIf { it.isNotBlank() }?.let { url -> RailButton(Icons.Trailer, "Bande-annonce", { openLink(context, url) }) }
+            if (progress > 0f) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Progress(progress, Modifier.width(160.dp))
+                Text("Arrêté à ${fmt(history.position(movie.url))}", color = Hopla.Accent, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActionPill(Icons.Play, if (progress > 0f) "Reprendre" else "Regarder", { onPlay(playable, false) }, Modifier.focusRequester(first), primary = true)
+                if (progress > 0f) ActionPill(Icons.Restart, "Du début", { onPlay(playable, true) })
+                var inList by remember(movie.id) { mutableStateOf(history.isFavorite("m:${movie.id}")) }
+                ActionPill(if (inList) Icons.Check else Icons.Plus, if (inList) "Dans ma liste" else "Ma liste", { inList = history.toggleFavorite("m:${movie.id}") }, engaged = inList)
+                info?.trailer?.takeIf { it.isNotBlank() }?.let { url -> ActionPill(Icons.Trailer, "Bande-annonce", { openLink(context, url) }) }
+            }
         }
     }
 }

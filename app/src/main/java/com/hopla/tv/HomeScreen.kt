@@ -107,19 +107,20 @@ fun HomeScreen(
         SideMenu(nav, query, { query = it }, "Rechercher partout", emptyList(), null, {}, handle,
             toContent = { scope.launch { if (isSearching(query)) results.focusSoon() else first.focusSoon() } })
         Spacer(Modifier.width(18.dp))
-        Box(Modifier.weight(1f).fillMaxHeight()) { if (isSearching(query)) SearchResults(catalog, numbers, query, results, onChannel, onMovie, onShow) else Pivot(0f, 30.dp) { LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(bottom = 300.dp)) {
+        Box(Modifier.weight(1f).fillMaxHeight()) { if (isSearching(query)) SearchResults(catalog, numbers, query, results, onChannel, onMovie, onShow) else Pivot(0f, 30.dp) { LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(bottom = 300.dp)) {
             item {
                 // The whole hero takes the focus (OK = Regarder): when only its button did, the list scrolled that
                 // button to the top of the screen and pushed the live picture out of view.
                 var heroFocused by remember { mutableStateOf(false) }
-                Box(Modifier.fillMaxWidth().height(300.dp).focusRequester(first)
+                Box(Modifier.fillMaxWidth().height(244.dp).focusRequester(first)
                     .onFocusChanged { heroFocused = it.isFocused }
                     .onKeyEvent {
                         val ok = it.key == Key.DirectionCenter || it.key == Key.Enter || it.key == Key.NumPadEnter
                         if (ok && it.type == KeyEventType.KeyUp) { onChannel(hero); true } else ok
                     }
                     .focusable()) {
-                    Box(Modifier.align(Alignment.TopEnd).width(520.dp).height(293.dp).clip(RoundedCornerShape(21.dp))) {
+                    // 16:9 and a little lower than before, so the second shelf shows on the first screen.
+                    Box(Modifier.align(Alignment.TopEnd).width(430.dp).height(242.dp).clip(RoundedCornerShape(21.dp))) {
                         AndroidView(
                             factory = { ctx -> (LayoutInflater.from(ctx).inflate(R.layout.player_view, null) as PlayerView).also { it.player = player } },
                             modifier = Modifier.fillMaxSize(),
@@ -131,7 +132,7 @@ fun HomeScreen(
                             Box(Modifier.size(7.dp).clip(CircleShape).background(Hopla.Live))
                             Text("En direct · Canal ${numbers[hero] ?: ""}", color = Hopla.TextDim, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
                         }
-                        Text(hero.name, color = Hopla.Text, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 42.sp, lineHeight = 42.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(hero.name, color = Hopla.Text, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 38.sp, lineHeight = 40.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (heroProg != null) {
                             Text("${heroProg.title}  ·  jusqu'à ${hhmm(heroProg.stop)}", color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Progress(heroProg.progress(now), Modifier.width(220.dp))
@@ -161,11 +162,11 @@ fun HomeScreen(
                 }
             }
             if (favChannels.isNotEmpty()) item {
-                Shelf("Favoris") { items(favChannels) { ch -> ChannelCard(numbers[ch] ?: 0, ch, onClick = { onChannel(ch) }) } }
+                Shelf("Favoris") { items(favChannels) { ch -> ChannelCard(numbers[ch] ?: 0, ch, onClick = { onChannel(ch) }, now = epg.now(ch, now)?.title.orEmpty()) } }
             }
             item {
                 Shelf(if (recent.isEmpty()) "Chaînes" else "Vos chaînes") {
-                    items(channels) { ch -> ChannelCard(numbers[ch] ?: 0, ch, onClick = { onChannel(ch) }) }
+                    items(channels) { ch -> ChannelCard(numbers[ch] ?: 0, ch, onClick = { onChannel(ch) }, now = epg.now(ch, now)?.title.orEmpty()) }
                 }
             }
             if (movies.isNotEmpty()) item {

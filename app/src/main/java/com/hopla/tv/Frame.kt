@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -48,12 +51,14 @@ import androidx.compose.ui.unit.sp
 /** Full-screen artwork with the scrims that keep white text readable on any image. */
 @Composable
 fun FullBackdrop(url: String) {
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    // The app's night blue, not pure black: going from the lists to a film no longer flashes darker.
+    val g = Hopla.Ground
+    Box(Modifier.fillMaxSize().background(g)) {
         Crossfade(url, Modifier.fillMaxSize(), animationSpec = tween(450), label = "backdrop") { Img(it, Modifier.fillMaxSize()) }
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.88f), 0.5f to Color.Black.copy(alpha = 0.45f), 0.78f to Color.Transparent)))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.92f))))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.55f), 0.18f to Color.Transparent)))
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0.8f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.6f))))
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to g.copy(alpha = 0.9f), 0.5f to g.copy(alpha = 0.45f), 0.78f to Color.Transparent)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to g.copy(alpha = 0.94f))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to g.copy(alpha = 0.55f), 0.18f to Color.Transparent)))
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0.8f to Color.Transparent, 1f to g.copy(alpha = 0.6f))))
     }
 }
 
@@ -79,6 +84,29 @@ fun RailButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: 
         }
         Text(label, color = if (focused) Color.White else Color.White.copy(alpha = 0.82f), fontFamily = Hopla.Body,
             fontWeight = FontWeight.Bold, fontSize = 11.sp, textAlign = TextAlign.Center, lineHeight = 13.sp, maxLines = 2)
+    }
+}
+
+/**
+ * Action under a title: [primary] is the accent pill (Regarder), the others are glass. Focused, any of them turns
+ * white, so the one the remote is on is never in doubt. [engaged] fills a secondary one (already in my list).
+ */
+@Composable
+fun ActionPill(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = false, engaged: Boolean = false) {
+    val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    val fill = when { focused -> Color.White; primary -> Hopla.Accent; engaged -> Hopla.AccentSoft; else -> Color.White.copy(alpha = 0.14f) }
+    val ink = when { focused || primary -> Color(0xFF15120A); engaged -> Hopla.Accent; else -> Color.White }
+    Row(
+        modifier.onKeyEvent {
+            val ok = it.key == Key.DirectionCenter || it.key == Key.Enter || it.key == Key.NumPadEnter
+            if (ok && it.type == KeyEventType.KeyUp) { onClick(); true } else ok
+        }.focusable(interactionSource = source).height(44.dp).clip(CircleShape).background(fill)
+            .padding(start = 16.dp, end = 20.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(icon, null, Modifier.size(17.dp), tint = ink)
+        Text(label, color = ink, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
     }
 }
 

@@ -127,10 +127,13 @@ fun SetupScreen(
                     Text("hopla", color = Hopla.Text, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 44.sp)
                     Text(".", color = Hopla.Accent, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 44.sp)
                 }
-                Text(if (byLink) "Connexion par lien" else "Connecte ton abonnement", Modifier.padding(top = 8.dp), color = Hopla.Text,
+                // Already connected (opened from Paramètres): the page is about the subscription, not a first sign-in.
+                val connected = original.isNotBlank()
+                Text(when { connected -> "Ton abonnement"; byLink -> "Connexion par lien"; else -> "Connecte ton abonnement" }, Modifier.padding(top = 8.dp), color = Hopla.Text,
                     fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 30.sp, lineHeight = 33.sp)
                 Text(
-                    if (byLink) "Pour les fournisseurs qui n'envoient qu'une liste M3U. Un lien Xtream complet marche aussi : Hopla y lit le serveur, l'identifiant et le mot de passe."
+                    if (connected) "Hopla est connecté. Change le serveur, l'identifiant ou le mot de passe seulement si ton fournisseur t'en a envoyé de nouveaux."
+                    else if (byLink) "Pour les fournisseurs qui n'envoient qu'une liste M3U. Un lien Xtream complet marche aussi : Hopla y lit le serveur, l'identifiant et le mot de passe."
                     else "Les trois informations envoyées par ton fournisseur. Hopla trouve tout seul le reste, y compris le format des flux.",
                     color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 14.sp, lineHeight = 20.sp,
                 )

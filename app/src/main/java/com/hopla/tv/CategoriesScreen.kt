@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -140,11 +141,8 @@ private fun CategoryLists(
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { first.focusSoon() }
     Row(Modifier.fillMaxSize().padding(horizontal = 60.dp, vertical = 40.dp)) {
-        Column(Modifier.weight(1f).padding(end = 40.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row {
-                Text("hopla", color = Hopla.Text, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 28.sp)
-                Text(".", color = Hopla.Accent, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 28.sp)
-            }
+        // Everything here must fit in 460 dp of TV height: when it did not, the last item ("Terminer") was squashed.
+        Column(Modifier.weight(1f).padding(end = 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Catégories masquées", color = Hopla.Text, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 28.sp)
             Text(
                 "Une catégorie masquée disparaît partout : listes, accueil, recherche et « Reprendre ». " +
@@ -209,7 +207,8 @@ private fun CategoryLists(
 
 @Composable
 private fun PillButton(label: String, onClick: () -> Unit, accent: Boolean = false) {
-    FocusRow(onClick = onClick, shape = CircleShape, idle = if (accent) Hopla.Accent else Hopla.Chip, modifier = Modifier.height(38.dp)) { f ->
+    // requiredHeight: a crowded column may not squash the button (it did, to half its height).
+    FocusRow(onClick = onClick, shape = CircleShape, idle = if (accent) Hopla.Accent else Hopla.Chip, modifier = Modifier.requiredHeight(38.dp)) { f ->
         Text(label, Modifier.padding(horizontal = 18.dp), color = if (f || accent) Hopla.OnAccent else Hopla.Text,
             fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 13.sp)
     }
