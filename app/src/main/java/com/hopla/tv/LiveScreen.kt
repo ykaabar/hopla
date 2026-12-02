@@ -71,7 +71,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 private const val ALL = "Toutes"
-private const val FAVS = "Favoris"
+private const val FAVS = "Ma liste"
 
 @Composable
 fun LiveScreen(
@@ -84,10 +84,10 @@ fun LiveScreen(
 ) {
     var favs by remember { mutableStateOf(history.favorites().filter { it.startsWith("c:") }.map { it.removePrefix("c:") }.toSet()) }
     var favGroups by remember { mutableStateOf(history.favorites().filter { it.startsWith("g:") }.map { it.removePrefix("g:") }.toSet()) }
-    // Favourite categories come right after Toutes/Favoris, so the household's few never hide among hundreds.
-    val groups = remember(channels, favs.isNotEmpty(), favGroups) {
+    // Ma liste first, then every channel, then the pinned categories: the household's few never hide among hundreds.
+    val groups = remember(channels, favGroups) {
         val all = channels.map { it.group }.filter { it.isNotBlank() }.distinct()
-        listOfNotNull(ALL, FAVS.takeIf { favs.isNotEmpty() }) + all.filter { it in favGroups } + all.filterNot { it in favGroups }
+        listOf(FAVS, ALL) + all.filter { it in favGroups } + all.filterNot { it in favGroups }
     }
     var group by remember { mutableStateOf(if (startAt != null) ALL else history.lastGroup?.takeIf { it in groups } ?: ALL) }
     LaunchedEffect(groups) { if (group !in groups) group = ALL }
@@ -143,7 +143,7 @@ fun LiveScreen(
     fun toggleFavorite(ch: Channel) {
         val added = history.toggleFavorite("c:" + ch.url)
         favs = if (added) favs + ch.url else favs - ch.url
-        notice = if (added) "${ch.name} ajoutée aux favoris" else "${ch.name} retirée des favoris"
+        notice = if (added) "${ch.name} ajoutée à Ma liste" else "${ch.name} retirée de Ma liste"
     }
 
     fun toggleGroup(g: String) {
@@ -280,6 +280,8 @@ fun LiveScreen(
                     Text("${shown.size} chaînes", color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 12.sp)
                 }
                 if (searching && found != null && shown.isEmpty()) Text("Aucune chaîne ne correspond.", Modifier.padding(6.dp), color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 12.sp)
+                if (!searching && group == FAVS && shown.isEmpty()) Text("Ma liste est vide : un appui long sur OK sur une chaîne l'y ajoute.", Modifier.padding(6.dp),
+                    color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 12.sp)
                 Spacer(Modifier.height(6.dp))
                 LazyColumn(
                     Modifier.onPreviewKeyEvent {

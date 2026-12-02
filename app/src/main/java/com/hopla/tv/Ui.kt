@@ -389,3 +389,10 @@ fun PlayerSurface(player: androidx.media3.exoplayer.ExoPlayer, full: Boolean, mo
         )
     }
 }
+
+/** Adds a film ("m:id"), series ("s:id") or channel ("c:url") to Ma liste, or takes it out; says so on screen. */
+fun toggleMyList(context: android.content.Context, history: History, key: String, title: String): Boolean {
+    val added = history.toggleFavorite(key)
+    android.widget.Toast.makeText(context, if (added) "$title ajouté à Ma liste" else "$title retiré de Ma liste", android.widget.Toast.LENGTH_SHORT).show()
+    return added
+}

@@ -158,6 +158,11 @@ fun SideMenu(
             }
             Box(Modifier.width(22.dp).height(1.dp).background(Hopla.Chip))
             Icon(Icons.Search, "Rechercher", Modifier.size(18.dp), tint = if (query.isNotBlank()) Hopla.Accent else Hopla.TextDim)
+            Spacer(Modifier.weight(1f))
+            Box {
+                Icon(Icons.Settings, "Réglages", Modifier.size(18.dp), tint = Hopla.TextDim)
+                if (nav.update != null) Box(Modifier.align(Alignment.TopEnd).size(7.dp).clip(CircleShape).background(Hopla.Accent))
+            }
         }
 
         // Drawn over the content, wider than the strip's slot: nothing in the layout moves when it opens.
@@ -191,13 +196,6 @@ fun SideMenu(
                         }
                     }
                 }
-                FocusRow(onClick = { switcher = !switcher }, onFocus = { tab = "Plus" }, shape = CircleShape,
-                    idle = if (switcher) Hopla.AccentSoft else Color.Transparent,
-                    modifier = Modifier.onFocusChanged { if (!it.isFocused && tab == "Plus") tab = null }.size(42.dp)) { f ->
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("⋯", color = if (f) Hopla.OnAccent else Hopla.TextDim, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    }
-                }
             }
             // The name of the tab under the remote, so icons alone never leave anyone guessing.
             Text(tab ?: nav.current.label, Modifier.padding(start = 12.dp), color = if (tab != null) Hopla.Text else Hopla.TextDim,
@@ -211,10 +209,10 @@ fun SideMenu(
                 rows.forEachIndexed { i, (label, icon, go) ->
                     MenuRow(label, icon, false, if (i == 0) Modifier.focusRequester(firstSection) else Modifier) { switcher = false; go() }
                 }
+                Spacer(Modifier.weight(1f))
                 nav.account?.let { a ->
                     val now = System.currentTimeMillis()
                     val soon = a.endingSoon(now)
-                    Spacer(Modifier.weight(1f))
                     // Plain text, not a row: nothing to do with it, so the focus never stops there.
                     Text(a.label(now), Modifier.padding(horizontal = 12.dp), color = if (soon) Hopla.Live else Hopla.TextDim,
                         fontFamily = Hopla.Body, fontWeight = if (soon) FontWeight.Bold else FontWeight.Medium, fontSize = 12.sp, lineHeight = 15.sp)
@@ -244,10 +242,12 @@ fun SideMenu(
                 if (query.isNotBlank() && !editing) FocusRow(onClick = { onQuery("") }, shape = RoundedCornerShape(13.dp), modifier = Modifier.fillMaxWidth().height(32.dp)) { f ->
                     Text("Effacer la recherche", Modifier.padding(start = 12.dp), color = if (f) Hopla.OnAccent else Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 12.sp)
                 }
-                if (categories.isNotEmpty()) {
+                if (categories.isEmpty()) Spacer(Modifier.weight(1f))
+                else {
                     Spacer(Modifier.height(6.dp))
                     if (onPin != null) Text("Appui long OK : épingler en haut", Modifier.padding(start = 12.dp, bottom = 2.dp), color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 12.sp)
-                    Pivot(0.35f) {
+                    // The list takes the room left, so the Réglages button below stays on screen.
+                    Box(Modifier.weight(1f)) { Pivot(0.35f) {
                         LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             itemsIndexed(categories) { i, c ->
                                 val isSelected = c == selected && query.isBlank()
@@ -268,9 +268,11 @@ fun SideMenu(
                                 }
                             }
                         }
-                    }
+                    } }
                 }
             }
+            // Always at the bottom, wherever the household is: playlist refresh, update, hidden categories, settings.
+            MenuRow(if (switcher) "Fermer les réglages" else "Réglages" + if (nav.update != null) " · mise à jour" else "", Icons.Settings, switcher, Modifier) { switcher = !switcher }
         }
     }
 }

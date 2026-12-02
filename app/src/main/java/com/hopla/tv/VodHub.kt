@@ -110,6 +110,7 @@ fun fmtDuration(raw: String): String {
 fun ratingLabel(r: Double) = if (r > 0) "%.1f".format(r).replace('.', ',') else ""
 
 private const val FEATURED = "À la une"
+private const val MY_LIST = "Ma liste"
 
 /** Everything heavy about the screen, built off the main thread (10 000 titles froze the UI before). */
 class Shelves(val list: List<Pair<String, List<Tile>>>)
@@ -173,11 +174,19 @@ fun VodHub(
     var pinned by remember { mutableStateOf(history.favorites().filter { it.startsWith(pinPrefix) }.map { it.removePrefix(pinPrefix) }.toSet()) }
     val groups = remember(tiles, pinned) {
         val all = tiles.mapTo(LinkedHashSet()) { it.group }.filter { it.isNotBlank() }
-        listOf(FEATURED) + all.filter { it in pinned } + all.filterNot { it in pinned }
+        listOf(MY_LIST, FEATURED) + all.filter { it in pinned } + all.filterNot { it in pinned }
     }
     val context = androidx.compose.ui.platform.LocalContext.current
+    // Ma liste: the titles kept with a long OK (or the page's Ma liste button), newest first. Tile keys are "m:id"
+    // or "s:id", the same keys History keeps, so this screen's kind is the prefix of any of its tiles.
+    val kind = tiles.firstOrNull()?.key?.take(2) ?: "m:"
+    var mine by remember { mutableStateOf(history.favorites().filter { it.startsWith(kind) }) }
+    val toggle: (Tile) -> Unit = { t ->
+        toggleMyList(context, history, t.key, cleanTitle(t.name))
+        mine = history.favorites().filter { it.startsWith(kind) }
+    }
     fun pin(g: String) {
-        if (g == FEATURED) return
+        if (g == FEATURED || g == MY_LIST) return
         val added = history.toggleFavorite(pinPrefix + g)
         pinned = if (added) pinned + g else pinned - g
         android.widget.Toast.makeText(context, if (added) "${groupLabel(g)} épinglée en haut" else "${groupLabel(g)} n'est plus épinglée", android.widget.Toast.LENGTH_SHORT).show()
@@ -194,9 +203,13 @@ fun VodHub(
     // The curated shelves keep their own order: a name sort made "À la une" start with "24 Hours…".
     val shelves by produceState<Shelves?>(null, tiles, resume) { value = withContext(Dispatchers.Default) { shelvesOf(pinPrefix, tiles, resume, newSince(prefs, pinPrefix)) } }
     // One category (or the search results) at a time; categories change as the menu focus moves, so wait a beat.
-    val grid by produceState<List<Tile>?>(null, tiles, group, sort, query, keyed) {
+    val grid by produceState<List<Tile>?>(null, tiles, group, sort, query, keyed, mine) {
         value = null
         if (isSearching(query)) { val k = keyed ?: return@produceState; delay(200); value = withContext(Dispatchers.Default) { sortTiles(searchIn(k, query, limit = 500), sort) } }
+        else if (group == MY_LIST) value = withContext(Dispatchers.Default) {
+            val keys = mine.toSet()
+            tiles.filter { it.key in keys }.sortedBy { mine.indexOf(it.key) }
+        }
         else if (group != FEATURED) { delay(250); value = withContext(Dispatchers.Default) { sortTiles(tiles.filter { it.group == group }, sort) } }
     }
     val showShelves = !searching && group == FEATURED
@@ -266,11 +279,15 @@ fun VodHub(
                 Box(Modifier.fillMaxWidth().height(232.dp)) {
                     val list = grid
                     when {
-                        showShelves && shelves != null -> ShelfList(shelves!!.list, content, lastKey, restore, toMenu, onFocus = { focused = it }, onOpen = open)
-                        !showShelves && list != null && list.isEmpty() -> Text(if (searching) "Aucun titre ne correspond." else "Cette catégorie est vide.",
+                        showShelves && shelves != null -> ShelfList(shelves!!.list, content, lastKey, restore, toMenu, onFocus = { focused = it }, onOpen = open, onLong = toggle)
+                        !showShelves && list != null && list.isEmpty() -> Text(when {
+                            searching -> "Aucun titre ne correspond."
+                            group == MY_LIST -> "Ma liste est vide : un appui long sur OK sur une affiche l'y ajoute."
+                            else -> "Cette catégorie est vide."
+                        },
                             Modifier.padding(top = 24.dp), color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 13.sp)
                         !showShelves && list != null -> Grid(list, content, lastKey, restore, toMenu, alphabet = sort == Sort.NAME && list.size > 40,
-                            onFocus = { focused = it }, onOpen = open)
+                            onFocus = { focused = it }, onOpen = open, onLong = toggle)
                         else -> Text("Chargement…", Modifier.padding(top = 24.dp), color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 13.sp)
                     }
                 }
@@ -308,7 +325,7 @@ private val PosterH = 158.dp
 @Composable
 private fun ShelfList(
     shelves: List<Pair<String, List<Tile>>>, first: FocusRequester, restoreKey: String?, restore: FocusRequester, keys: Modifier,
-    onFocus: (Tile) -> Unit, onOpen: (Tile) -> Unit,
+    onFocus: (Tile) -> Unit, onOpen: (Tile) -> Unit, onLong: (Tile) -> Unit,
 ) {
     // Rows settle at the top of the list as the focus moves down, instead of creeping; the margin keeps the
     // row's title in view above the focused poster.
@@ -320,7 +337,7 @@ private fun ShelfList(
                         SectionTitle(title)
                         Pivot(0f, 8.dp) {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = 4.dp, end = 400.dp, top = 6.dp, bottom = 6.dp)) {
-                                tiles(list, if (row == 0) first else null, restoreKey, restore, onFocus, onOpen)
+                                tiles(list, if (row == 0) first else null, restoreKey, restore, onFocus, onOpen, onLong)
                             }
                         }
                     }
@@ -332,13 +349,14 @@ private fun ShelfList(
 
 private fun LazyListScope.tiles(
     list: List<Tile>, first: FocusRequester?, restoreKey: String?, restore: FocusRequester, onFocus: (Tile) -> Unit, onOpen: (Tile) -> Unit,
+    onLong: (Tile) -> Unit,
 ) {
     // No item keys: providers sometimes list the same title twice, and a repeated key crashes a lazy list.
     items(list.size) { i ->
         val t = list[i]
         PosterCard(cleanTitle(t.name), t.poster, onClick = { onOpen(t) },
             modifier = (if (i == 0 && first != null) Modifier.focusRequester(first) else Modifier)
-                .then(if (t.key == restoreKey) Modifier.focusRequester(restore) else Modifier),
+                .then(if (t.key == restoreKey) Modifier.focusRequester(restore) else Modifier).then(favoriteKeys { onLong(t) }),
             progress = t.progress, onFocus = { onFocus(t) }, width = PosterW, height = PosterH, showTitle = false)
     }
 }
@@ -346,7 +364,7 @@ private fun LazyListScope.tiles(
 @Composable
 private fun Grid(
     list: List<Tile>, first: FocusRequester, restoreKey: String?, restore: FocusRequester, keys: Modifier, alphabet: Boolean,
-    onFocus: (Tile) -> Unit, onOpen: (Tile) -> Unit,
+    onFocus: (Tile) -> Unit, onOpen: (Tile) -> Unit, onLong: (Tile) -> Unit,
 ) {
     val state = rememberLazyGridState()
     // A new category starts at the top; coming back from a poster keeps the place (restored with the state).
@@ -371,7 +389,7 @@ private fun Grid(
                     PosterCard(cleanTitle(t.name), t.poster, onClick = { onOpen(t) },
                         modifier = (if (i == 0) Modifier.focusRequester(first) else Modifier)
                             .then(if (t.key == restoreKey) Modifier.focusRequester(restore) else Modifier)
-                            .then(if (i == jumpTo) Modifier.focusRequester(jump) else Modifier),
+                            .then(if (i == jumpTo) Modifier.focusRequester(jump) else Modifier).then(favoriteKeys { onLong(t) }),
                         progress = t.progress, onFocus = { onFocus(t); if (starts.size > 1) letter = letterOf(cleanTitle(t.name)) },
                         width = PosterW, height = PosterH, showTitle = false)
                 }

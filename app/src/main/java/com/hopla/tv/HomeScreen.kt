@@ -90,6 +90,7 @@ fun HomeScreen(
     val handle = remember { FocusRequester() }
     var query by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     LaunchedEffect(hero, previewSound) {
         player.volume = 0f
@@ -154,25 +155,31 @@ fun HomeScreen(
                 Shelf("Ma liste") {
                     items(myList) { item ->
                         when (item) {
-                            is Movie -> PosterCard(item.title, item.poster, onClick = { onMovie(item) }, progress = history.progress(item.url))
-                            is Show -> PosterCard(item.title, item.cover, onClick = { onShow(item) })
+                            is Movie -> PosterCard(item.title, item.poster, onClick = { onMovie(item) }, progress = history.progress(item.url),
+                                modifier = favoriteKeys { toggleMyList(context, history, "m:${item.id}", item.title) })
+                            is Show -> PosterCard(item.title, item.cover, onClick = { onShow(item) },
+                                modifier = favoriteKeys { toggleMyList(context, history, "s:${item.id}", item.title) })
                         }
                     }
                 }
             }
             if (favChannels.isNotEmpty()) item {
-                Shelf("Favoris") { items(favChannels) { ch -> ChannelCard(numbers[ch] ?: 0, ch, onClick = { onChannel(ch) }, now = epg.now(ch, now)?.title.orEmpty()) } }
+                Shelf("Ma liste · chaînes") { items(favChannels) { ch -> ChannelCard(numbers[ch] ?: 0, ch, onClick = { onChannel(ch) }, now = epg.now(ch, now)?.title.orEmpty(),
+                    modifier = favoriteKeys { toggleMyList(context, history, "c:${ch.url}", ch.name) }) } }
             }
             item {
                 Shelf(if (recent.isEmpty()) "Chaînes" else "Vos chaînes") {
-                    items(channels) { ch -> ChannelCard(numbers[ch] ?: 0, ch, onClick = { onChannel(ch) }, now = epg.now(ch, now)?.title.orEmpty()) }
+                    items(channels) { ch -> ChannelCard(numbers[ch] ?: 0, ch, onClick = { onChannel(ch) }, now = epg.now(ch, now)?.title.orEmpty(),
+                        modifier = favoriteKeys { toggleMyList(context, history, "c:${ch.url}", ch.name) }) }
                 }
             }
             if (movies.isNotEmpty()) item {
-                Shelf("Films ajoutés récemment") { items(movies) { m -> PosterCard(m.title, m.poster, onClick = { onMovie(m) }, progress = history.progress(m.url)) } }
+                Shelf("Films ajoutés récemment") { items(movies) { m -> PosterCard(m.title, m.poster, onClick = { onMovie(m) }, progress = history.progress(m.url),
+                    modifier = favoriteKeys { toggleMyList(context, history, "m:${m.id}", m.title) }) } }
             }
             if (shows.isNotEmpty()) item {
-                Shelf("Séries") { items(shows) { s -> PosterCard(s.title, s.cover, onClick = { onShow(s) }) } }
+                Shelf("Séries") { items(shows) { s -> PosterCard(s.title, s.cover, onClick = { onShow(s) },
+                    modifier = favoriteKeys { toggleMyList(context, history, "s:${s.id}", s.title) }) } }
             }
         } } }
     }
