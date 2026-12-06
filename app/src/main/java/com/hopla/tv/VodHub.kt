@@ -172,9 +172,18 @@ fun VodHub(
 ) {
     // Pinned categories ("gm:<name>" for films, "gs:<name>" for series) come right after "À la une".
     var pinned by remember { mutableStateOf(history.favorites().filter { it.startsWith(pinPrefix) }.map { it.removePrefix(pinPrefix) }.toSet()) }
-    val groups = remember(tiles, pinned) {
-        val all = tiles.mapTo(LinkedHashSet()) { it.group }.filter { it.isNotBlank() }
-        listOf(MY_LIST, FEATURED) + all.filter { it in pinned } + all.filterNot { it in pinned }
+    // Every category with its number of titles, in the provider's order: one pass over up to 161 000 titles, so in
+    // the background.
+    val counts by produceState<List<Pair<String, Int>>?>(null, tiles) {
+        value = withContext(Dispatchers.Default) {
+            val m = LinkedHashMap<String, Int>()
+            for (t in tiles) if (t.group.isNotBlank()) m[t.group] = (m[t.group] ?: 0) + 1
+            m.entries.map { it.key to it.value }
+        }
+    }
+    val groups = remember(counts, pinned) {
+        val all = counts.orEmpty().map { it.first }
+        listOf(FEATURED) + all.filter { it in pinned } + all.filterNot { it in pinned }
     }
     val context = androidx.compose.ui.platform.LocalContext.current
     // Ma liste: the titles kept with a long OK (or the page's Ma liste button), newest first. Tile keys are "m:id"
@@ -189,7 +198,7 @@ fun VodHub(
         if (g == FEATURED || g == MY_LIST) return
         val added = history.toggleFavorite(pinPrefix + g)
         pinned = if (added) pinned + g else pinned - g
-        android.widget.Toast.makeText(context, if (added) "${groupLabel(g)} épinglée en haut" else "${groupLabel(g)} n'est plus épinglée", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(context, if (added) "${groupLabel(g)} : mise en premier" else "${groupLabel(g)} : retirée du début", android.widget.Toast.LENGTH_SHORT).show()
     }
     var group by rememberSaveable { mutableStateOf(FEATURED) }
     val sorts = remember(tiles) { availableSorts(tiles) }
@@ -203,14 +212,18 @@ fun VodHub(
     // The curated shelves keep their own order: a name sort made "À la une" start with "24 Hours…".
     val shelves by produceState<Shelves?>(null, tiles, resume) { value = withContext(Dispatchers.Default) { shelvesOf(pinPrefix, tiles, resume, newSince(prefs, pinPrefix)) } }
     // One category (or the search results) at a time; categories change as the menu focus moves, so wait a beat.
+    // Which list the grid holds ("group|sort|query"), so the focus never goes down into the previous category's posters.
+    var builtFor by remember { mutableStateOf("") }
     val grid by produceState<List<Tile>?>(null, tiles, group, sort, query, keyed, mine) {
         value = null
+        val wanted = "$group|$sort|$query"
         if (isSearching(query)) { val k = keyed ?: return@produceState; delay(200); value = withContext(Dispatchers.Default) { sortTiles(searchIn(k, query, limit = 500), sort) } }
         else if (group == MY_LIST) value = withContext(Dispatchers.Default) {
             val keys = mine.toSet()
             tiles.filter { it.key in keys }.sortedBy { mine.indexOf(it.key) }
         }
         else if (group != FEATURED) { delay(250); value = withContext(Dispatchers.Default) { sortTiles(tiles.filter { it.group == group }, sort) } }
+        builtFor = wanted
     }
     val showShelves = !searching && group == FEATURED
     var focused by remember { mutableStateOf<Tile?>(null) }
@@ -247,6 +260,26 @@ fun VodHub(
         landed = true
     }
     val toMenu = Modifier
+    val pill = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    // OK on a pill (or Ouvrir in all categories) goes down to the posters once that category's list is there.
+    var toPosters by remember { mutableStateOf(false) }
+    LaunchedEffect(toPosters, builtFor, ready) {
+        if (!toPosters) return@LaunchedEffect
+        if (if (showShelves) shelves != null else builtFor == "$group|$sort|$query" && grid != null) { content.focusSoon(); toPosters = false }
+    }
+    var browsing by remember { mutableStateOf(false) }
+    if (browsing) {
+        AllCategories(
+            if (kind == "s:") "Catégories de séries" else "Catégories de films", if (kind == "s:") "séries" else "films",
+            if (kind == "s:") "Retour aux séries" else "Retour aux films", counts.orEmpty(), pinned, group,
+            onOpen = { g -> group = g; browsing = false; toPosters = true },
+            onPin = ::pin,
+            // Back lands on the pill of the category that was under the remote.
+            onBack = { g -> if (g != null) group = g; browsing = false; scope.launch { pill.focusSoon() } },
+        )
+        return
+    }
 
     // Plein cadre: the focused title's artwork fills the TV; its words sit low on the left and the posters run
     // along the bottom. The picture only changes once the focus rests (see backdrop above).
@@ -255,27 +288,23 @@ fun VodHub(
         // The top bar (drawn by [WithTopBar]) floats over the artwork: the words and posters start under it.
         Box(Modifier.fillMaxSize().padding(start = 36.dp, end = 18.dp, top = BarSpace, bottom = 18.dp)) {
             Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (searching) "« ${query.trim()} »" else groupLabel(group), Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.14f))
-                        .padding(horizontal = 12.dp, vertical = 5.dp), color = Color.White, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 12.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    grid?.takeIf { !showShelves }?.let {
-                        Text("${it.size} titres", Modifier.padding(start = 10.dp), color = Color.White.copy(alpha = 0.75f), fontFamily = Hopla.Body, fontSize = 12.sp)
-                    }
+                CategoryRow(groups, group, pinned, counts?.size ?: 0, onFocusGroup = { group = it }, onEnter = { toPosters = true },
+                    onAll = { browsing = true }, focus = pill)
+                // Inside one category: how many titles, and how to sort them (not on the curated shelves).
+                if (!showShelves) Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(grid?.let { "${count(it.size)} titres" }.orEmpty(), color = Color.White.copy(alpha = 0.8f), fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Spacer(Modifier.weight(1f))
-                    // Sorting only means something inside one category or a search, not on the curated shelves.
-                    if (!showShelves && sorts.size > 1) SortChips(sorts, sort, { sort = it; prefs.edit().putString(sortKey, it.name).apply() })
+                    if (sorts.size > 1) SortChips(sorts, sort, { sort = it; prefs.edit().putString(sortKey, it.name).apply() })
                 }
                 Spacer(Modifier.weight(1f))
                 Spotlight(focused, details)
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(10.dp))
                 Box(Modifier.fillMaxWidth().height(232.dp)) {
                     val list = grid
                     when {
                         showShelves && shelves != null -> ShelfList(shelves!!.list, content, lastKey, restore, toMenu, onFocus = { focused = it }, onOpen = open, onLong = toggle)
                         !showShelves && list != null && list.isEmpty() -> Text(when {
                             searching -> "Aucun titre ne correspond."
-                            group == MY_LIST -> "Ma liste est vide : un appui long sur OK sur une affiche l'y ajoute."
                             else -> "Cette catégorie est vide."
                         },
                             Modifier.padding(top = 24.dp), color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 13.sp)
@@ -293,8 +322,8 @@ fun VodHub(
 private fun Spotlight(t: Tile?, spot: Spot?) {
     Column(Modifier.width(640.dp), verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom)) {
         if (t == null) return@Column
-        Text(cleanTitle(t.name), color = Color.White, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 42.sp, lineHeight = 43.sp,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(cleanTitle(t.name), color = Color.White, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 32.sp, lineHeight = 35.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (t.rating > 0) {
                 Icon(Icons.Star, "Note", Modifier.size(12.dp), tint = Hopla.Accent)
@@ -307,8 +336,8 @@ private fun Spotlight(t: Tile?, spot: Spot?) {
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         // Reserve two lines so the layout doesn't jump while the plot loads.
-        Text(spot?.plot.orEmpty(), Modifier.height(57.dp), color = Color.White.copy(alpha = 0.84f), fontFamily = Hopla.Body, fontSize = 13.5.sp, lineHeight = 19.sp,
-            maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Text(spot?.plot.orEmpty(), Modifier.height(38.dp), color = Color.White.copy(alpha = 0.84f), fontFamily = Hopla.Body, fontSize = 13.5.sp, lineHeight = 19.sp,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

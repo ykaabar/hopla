@@ -63,8 +63,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val ALL = "Toutes"
-private const val FAVS = "Favoris"
+private const val ALL = "Toutes les chaînes"
+private const val FAVS = "Mes favoris"
 private const val HALF_HOUR = 30 * 60_000L
 /** Width of one minute on the time line: 2 h 50 fit beside the channel column. */
 private val PER_MINUTE = 4.dp
@@ -93,17 +93,37 @@ fun GuideScreen(
     val withGuide by produceState<List<Channel>?>(null, channels, epg) {
         value = withContext(Dispatchers.Default) { channels.filter { epg.has(it) } }
     }
-    val groups = remember(withGuide) {
-        val all = withGuide.orEmpty().map { it.group }.filter { it.isNotBlank() }.distinct()
-        listOfNotNull(ALL, FAVS.takeIf { withGuide.orEmpty().any { it.url in favs } }) + all
+    // Categories put first ("gl:<name>", shared with Télé) come right after "Mes favoris".
+    var pinned by remember { mutableStateOf(history.favorites().filter { it.startsWith("gl:") }.map { it.removePrefix("gl:") }.toSet()) }
+    val counts by produceState<List<Pair<String, Int>>?>(null, withGuide) {
+        val list = withGuide ?: return@produceState
+        value = withContext(Dispatchers.Default) {
+            val m = LinkedHashMap<String, Int>()
+            for (ch in list) if (ch.group.isNotBlank()) m[ch.group] = (m[ch.group] ?: 0) + 1
+            m.entries.map { it.key to it.value }
+        }
+    }
+    // "Mes favoris" first; a household without favourites yet starts on every channel instead of an empty list.
+    val hasFavs = remember(withGuide) { withGuide.orEmpty().any { it.url in favs } }
+    val groups = remember(counts, pinned, hasFavs) {
+        val all = counts.orEmpty().map { it.first }
+        listOf(if (hasFavs) FAVS else ALL) + all.filter { it in pinned } + all.filterNot { it in pinned }
     }
     var group by remember { mutableStateOf(if (favs.isNotEmpty()) FAVS else ALL) }
-    LaunchedEffect(groups) { if (groups.isNotEmpty() && group !in groups) group = ALL }
+    LaunchedEffect(groups) { if (counts != null && group !in groups) group = groups.first() }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    fun pin(g: String) {
+        if (g == FAVS || g == ALL) return
+        val added = history.toggleFavorite("gl:$g")
+        pinned = if (added) pinned + g else pinned - g
+        android.widget.Toast.makeText(context, if (added) "${groupLabel(g)} : mise en premier" else "${groupLabel(g)} : retirée du début", android.widget.Toast.LENGTH_SHORT).show()
+    }
     var query by remember { mutableStateOf("") }
     val searching = isSearching(query)
     val rows by produceState<List<Channel>?>(null, withGuide, group, query) {
         val list = withGuide ?: return@produceState
-        if (isSearching(query)) delay(200)
+        // The focus passing over the pills changes the list: wait a beat.
+        if (isSearching(query)) delay(200) else if (value != null) delay(250)
         value = withContext(Dispatchers.Default) {
             when {
                 isSearching(query) -> searchIn(list.map { it to searchKey(it.name) }, query, limit = 300)
@@ -130,6 +150,8 @@ fun GuideScreen(
     LaunchedEffect(notice) { if (notice != null) { delay(2_500); notice = null } }
 
     val grid = remember { FocusRequester() }
+    val pill = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
     var gridFocused by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
     LaunchedEffect(rows != null) { if (rows != null) grid.focusSoon() }
@@ -165,10 +187,22 @@ fun GuideScreen(
 
     val animatedStart by animateFloatAsState(((windowStart - base) / 60_000L).toFloat(), tween(220), label = "guide-scroll")
 
+    var browsing by remember { mutableStateOf(false) }
+    if (browsing) {
+        AllCategories("Catégories de chaînes", "chaînes", "Retour au guide", counts.orEmpty(), pinned, group,
+            onOpen = { g -> group = g; browsing = false; scope.launch { grid.focusSoon() } },
+            onPin = ::pin,
+            onBack = { g -> if (g != null) group = g; browsing = false; scope.launch { pill.focusSoon() } })
+        return
+    }
+
     Box(Modifier.fillMaxSize()) {
         // The top bar (drawn by [WithTopBar]) floats above: the guide starts under it.
         Box(Modifier.fillMaxSize().padding(start = 36.dp, end = 36.dp, top = BarSpace, bottom = 18.dp)) {
             Column(Modifier.fillMaxSize()) {
+                CategoryRow(groups, group, pinned, counts?.size ?: 0, onFocusGroup = { group = it }, onEnter = { scope.launch { grid.focusSoon() } },
+                    onAll = { browsing = true }, focus = pill)
+                Spacer(Modifier.height(8.dp))
                 Details(channel, numbers[channel] ?: 0, selected, now, channel != null && selected != null && (channel.url to selected.start) in reminded, player)
                 Spacer(Modifier.height(10.dp))
                 when {
@@ -235,13 +269,13 @@ private fun Message(text: String) {
 /** What is selected, in words, beside the live picture of its channel. */
 @Composable
 private fun Details(ch: Channel?, number: Int, p: Programme?, now: Long, reminded: Boolean, player: ExoPlayer) {
-    Row(Modifier.fillMaxWidth().height(170.dp)) {
+    Row(Modifier.fillMaxWidth().height(140.dp)) {
         Column(Modifier.weight(1f).padding(end = 18.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             if (ch == null) return@Column
             Text("Canal $number · ${ch.name}", color = Hopla.TextDim, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(p?.title ?: ch.name, color = Hopla.Text, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 26.sp, lineHeight = 29.sp,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (p != null) {
                 val airing = p.start <= now
                 val minutes = ((if (airing) p.stop - now else p.start - now) / 60_000L).coerceAtLeast(0)
@@ -254,12 +288,12 @@ private fun Details(ch: Channel?, number: Int, p: Programme?, now: Long, reminde
                     }
                 }
                 if (p.desc.isNotBlank()) Text(p.desc, color = Hopla.Text.copy(alpha = 0.8f), fontFamily = Hopla.Body, fontSize = 13.sp, lineHeight = 17.sp,
-                    maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(if (airing) "OK : regarder" else if (reminded) "OK : retirer le rappel" else "OK : me prévenir quand ça commence",
                     color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 12.sp)
             }
         }
-        Box(Modifier.width(300.dp).height(169.dp).clip(RoundedCornerShape(18.dp)).background(Color.Black)) {
+        Box(Modifier.width(249.dp).height(140.dp).clip(RoundedCornerShape(18.dp)).background(Color.Black)) {
             PlayerSurface(player, full = false, Modifier.fillMaxSize())
             BufferingRing(player, Modifier.align(Alignment.Center), ch?.logo.orEmpty())
         }

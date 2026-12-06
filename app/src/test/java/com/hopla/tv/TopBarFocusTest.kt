@@ -117,10 +117,22 @@ class TopBarFocusTest {
         assertTrue("focus alone switched section: $went", went.isEmpty())
     }
 
-    @Test fun filmsUpReachesFilms() {
+    @Test fun filmsUpReachesThePills() {
         val focused = focusedAfter(listOf(Key.DirectionUp)) { films() }
         println("FOCUS films after Up: $focused")
+        assertTrue("Up did not land on the selected pill: $focused", focused.contains("À la une"))
+    }
+
+    @Test fun filmsUpTwiceReachesFilms() {
+        val focused = focusedAfter(listOf(Key.DirectionUp, Key.DirectionUp)) { films() }
+        println("FOCUS films after Up, Up: $focused")
         assertTrue("Up did not land on Films: $focused", focused.contains("Films"))
+    }
+
+    @Test fun pillsGoAcrossCategories() {
+        val focused = focusedAfter(listOf(Key.DirectionUp, Key.DirectionRight)) { films() }
+        println("FOCUS films after Up, Right: $focused")
+        assertTrue("Right did not reach the next pill: $focused", focused.contains("Comédie"))
     }
 
     @Test fun backTwiceFromFilmsGoesHome() {

@@ -127,6 +127,23 @@ class ScreenshotTest {
         }
     }
 
+    /** Up from the posters: the category pills, then "Toutes (N)" at the end of the row. */
+    @Test fun filmsPills() = shot("04b-films-pastilles", listOf(Key.DirectionUp, Key.DirectionRight)) {
+        val tiles = movies.map { Tile("m:${it.id}", it.name, it.group, it.poster, it.added, it.rating.toDouble(), it.year) }
+        WithTopBar(navAt(Section.MOVIES)) {
+            VodHub(tiles, emptyList(), prefs, History(prefs), "gm:", "sortMovies", "Rechercher un film",
+                spotOf = { Spot("", "Un voyage à travers l'Alsace, de Strasbourg à Mulhouse.", "Comédie", "1 h 52") }) {}
+        }
+    }
+
+    @Test fun allCategories() = shot("04c-toutes-categories", listOf(Key.DirectionRight)) {
+        val groups = listOf("Comédie" to 1204, "Drame" to 3027, "Policier" to 1117, "Action" to 2310, "Animation" to 742, "Aventure" to 915,
+            "Documentaire" to 388, "Films de Noël" to 164, "Science-fiction" to 672, "Thriller" to 1498, "VOSTFR" to 2051, "Western" to 203, "Enfants" to 486)
+        WithTopBar(navAt(Section.MOVIES)) {
+            AllCategories("Catégories de films", "films", "Retour aux films", groups, setOf("Comédie", "Enfants"), null, onOpen = {}, onPin = {}, onBack = {})
+        }
+    }
+
     @Test fun movie() = shot("05-film") {
         val sequels = listOf(Movie("90", "FR - Le Grand Voyage 2 (2024)", "Drame", "", "http://127.0.0.1:9/movie/90.mkv", now, "7.1", 2024),
             Movie("91", "FR - Le Grand Voyage : Le Retour (2026)", "Drame", "", "http://127.0.0.1:9/movie/91.mkv", now, "6.4", 2026))

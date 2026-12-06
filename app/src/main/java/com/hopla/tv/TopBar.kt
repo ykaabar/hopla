@@ -68,6 +68,7 @@ fun WithTopBar(nav: Nav, modifier: Modifier = Modifier, scrim: Boolean = false, 
     val tab = remember { FocusRequester() }
     val body = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
+    val bar = remember { BarState() }
     Box(modifier.fillMaxSize()) {
         Box(
             Modifier.fillMaxSize()
@@ -78,8 +79,8 @@ fun WithTopBar(nav: Nav, modifier: Modifier = Modifier, scrim: Boolean = false, 
                     true
                 }
                 .focusRequester(body).focusRestorer(),
-        ) { content() }
-        TopBar(nav, tab, toContent = { scope.launch { body.focusSoon() } }, scrim = scrim)
+        ) { ProvideBar(bar, content) }
+        if (!bar.hidden) TopBar(nav, tab, toContent = { scope.launch { body.focusSoon() } }, scrim = scrim)
     }
 }
 
