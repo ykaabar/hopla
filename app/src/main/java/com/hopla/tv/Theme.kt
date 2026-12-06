@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -22,6 +23,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.text.font.Font
@@ -78,10 +81,13 @@ fun FocusRow(
 ) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
-    LaunchedEffect(focused) { if (focused) onFocus() }
+    var bounds by remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    val dpScale = androidx.compose.ui.platform.LocalDensity.current.density
+    LaunchedEffect(focused) { if (focused) { FocusLog.d("focus row ${FocusLog.at(bounds, dpScale)}"); onFocus() } }
     val scale by animateFloatAsState(if (focused) 1.04f else 1f, label = "focus-lift")
     Row(
         modifier
+            .then(if (FocusLog.on) Modifier.onGloballyPositioned { bounds = it.boundsInWindow() } else Modifier)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .shadow(if (focused) 10.dp else 0.dp, shape)
             .clip(shape)

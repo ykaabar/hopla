@@ -85,7 +85,10 @@ fun FocusCard(
 ) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
-    LaunchedEffect(focused) { if (focused) onFocus() }
+    // Where the card sits on screen, kept so an opened title can grow out of it (see [CardOrigin]).
+    var bounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    val dpScale = androidx.compose.ui.platform.LocalDensity.current.density
+    LaunchedEffect(focused) { if (focused) { FocusLog.d("focus card ${FocusLog.at(bounds, dpScale)}"); onFocus() } }
     // The card under the remote floats: it rises on a soft spring, casts a shadow, and a sheen of light crosses it
     // once as it arrives. The others stay flat, so the eye finds it without a thick frame.
     val springy = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.62f, stiffness = 420f)
@@ -95,8 +98,6 @@ fun FocusCard(
     LaunchedEffect(focused) {
         if (focused) { sheen.snapTo(-0.6f); sheen.animateTo(1.6f, androidx.compose.animation.core.tween(750)) } else sheen.snapTo(-1f)
     }
-    // Where the card sits on screen, kept so an opened title can grow out of it (see [CardOrigin]).
-    var bounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     val window = androidx.compose.ui.platform.LocalWindowInfo.current
     val cardShape = shape // inside graphicsLayer, "shape" would mean the layer's own
     Box(
@@ -175,11 +176,23 @@ fun Programme.progress(now: Long) = if (stop > start) ((now - start).toFloat() /
  * arrive too early and be lost; retry for up to a second until the target actually takes focus.
  */
 suspend fun FocusRequester.focusSoon(): Boolean {
-    repeat(20) {
-        if (runCatching { requestFocus(androidx.compose.ui.focus.FocusDirection.Enter) }.getOrDefault(false)) return true
+    repeat(20) { n ->
+        if (runCatching { requestFocus(androidx.compose.ui.focus.FocusDirection.Enter) }.getOrDefault(false)) { FocusLog.d("focusSoon ok after ${n + 1} tries"); return true }
         kotlinx.coroutines.delay(50)
     }
+    FocusLog.d("focusSoon FAILED")
     return false
+}
+
+/**
+ * Focus diary of the test builds (versionName "test-…", see the CI): every key and every focus move, read with
+ * "adb logcat -s HoplaFocus" to see on a real TV where the focus goes. Silent in releases.
+ */
+object FocusLog {
+    val on = BuildConfig.VERSION_NAME.startsWith("test-")
+    fun d(msg: String) { if (on) android.util.Log.d("HoplaFocus", msg) }
+    fun at(r: androidx.compose.ui.geometry.Rect, scale: Float) =
+        "(${(r.left / scale).toInt()},${(r.top / scale).toInt()} ${(r.width / scale).toInt()}x${(r.height / scale).toInt()} dp)"
 }
 
 /** Long press on OK (or the Menu key) calls [onFavorite]; the release must not also click the row. */

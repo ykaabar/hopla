@@ -76,7 +76,7 @@ fun WithTopBar(nav: Nav, modifier: Modifier = Modifier, scrim: Boolean = false, 
                 .onKeyEvent {
                     // Reached only when nothing in the content used Back itself.
                     if (it.key != Key.Back) return@onKeyEvent false
-                    if (it.type == KeyEventType.KeyUp) tab.requestFocus()
+                    if (it.type == KeyEventType.KeyUp) { FocusLog.d("content: Back -> bar"); tab.requestFocus() }
                     true
                 }
                 .focusRequester(body).focusRestorer(),
@@ -99,11 +99,11 @@ fun TopBar(nav: Nav, tab: FocusRequester, toContent: () -> Unit, modifier: Modif
     }
     Row(
         modifier.fillMaxWidth().padding(start = 36.dp, end = 36.dp, top = 21.dp)
-            .onFocusChanged { inside = it.hasFocus }
+            .onFocusChanged { if (inside != it.hasFocus) FocusLog.d("bar hasFocus=${it.hasFocus}"); inside = it.hasFocus }
             .onKeyEvent {
                 when (it.key) {
                     // Down goes back to the content where it was, never to whatever happens to sit under the tab.
-                    Key.DirectionDown -> { if (it.type == KeyEventType.KeyDown) toContent(); true }
+                    Key.DirectionDown -> { if (it.type == KeyEventType.KeyDown) { FocusLog.d("bar: Down -> content"); toContent() }; true }
                     // Back from the bar goes home; on the home screen it is left to the "press twice to quit".
                     Key.Back -> if (nav.current == Section.HOME) false else { if (it.type == KeyEventType.KeyUp) nav.go(Section.HOME); true }
                     else -> false

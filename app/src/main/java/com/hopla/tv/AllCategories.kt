@@ -118,12 +118,12 @@ fun CategoryRow(
     }
     Pivot(0f, 4.dp) {
         LazyRow(
-            modifier.fillMaxWidth().onFocusChanged { inside = it.hasFocus }
+            modifier.fillMaxWidth().onFocusChanged { if (inside != it.hasFocus) FocusLog.d("pills hasFocus=${it.hasFocus}"); inside = it.hasFocus }
                 // Down goes into the list, like OK, wherever the list starts on screen (it used to land on whatever
                 // happened to sit under the pill, such as the sort buttons on the right).
                 .onPreviewKeyEvent {
                     if (it.key != Key.DirectionDown) return@onPreviewKeyEvent false
-                    if (it.type == KeyEventType.KeyDown) onEnter()
+                    if (it.type == KeyEventType.KeyDown) { FocusLog.d("pills: Down -> list"); onEnter() }
                     true
                 }
                 .focusGroup(),

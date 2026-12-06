@@ -268,10 +268,12 @@ fun VodHub(
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     LaunchedEffect(toPosters, builtFor, ready) {
         if (!toPosters) return@LaunchedEffect
+        FocusLog.d("toPosters wait: builtFor=$builtFor wanted=$group|$sort|$query ready=$ready")
         if (if (showShelves) shelves != null else builtFor == "$group|$sort|$query" && grid != null) {
             // Focus first: clearing the flag first would cancel this very effect before the focus moves.
             // Should that poster not take it, the remote's own way down still applies.
-            if (!content.focusSoon()) focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
+            FocusLog.d("toPosters: group=$group shelves=$showShelves grid=${grid?.size}")
+            if (!content.focusSoon()) FocusLog.d("toPosters fallback moveFocus(Down)=" + focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down))
             toPosters = false
         }
     }

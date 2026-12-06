@@ -364,6 +364,7 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
         // The release of the key that woke the screensaver must not also click what is under it.
         if (swallowUp[0]) { if (it.type == KeyEventType.KeyUp) swallowUp[0] = false; return@onPreviewKeyEvent true }
         lastInput[0] = android.os.SystemClock.uptimeMillis()
+        if (it.type == KeyEventType.KeyDown) FocusLog.d("key ${it.key} repeat=${it.nativeKeyEvent.repeatCount} section=$section")
         if (!idle) return@onPreviewKeyEvent false
         if (it.type == KeyEventType.KeyDown) {
             val ok = it.key == Key.DirectionCenter || it.key == Key.Enter || it.key == Key.NumPadEnter
