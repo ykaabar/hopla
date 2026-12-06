@@ -166,6 +166,11 @@ class TopBarFocusTest {
         assertTrue("Down from a category did not reach a poster: $focused", focused.contains("Film"))
     }
 
+    @Test fun filmsCategoryThenDownTwiceReachesPosters() {
+        val focused = focusedAfter(listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionDown, Key.DirectionDown)) { films() }
+        assertTrue("Down twice from a category did not reach a poster: $focused", focused.contains("Film"))
+    }
+
     @Test fun filmsCategoryThenOkReachesPosters() {
         val focused = focusedAfter(listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionCenter)) { films() }
         println("FOCUS films after Up, Right, OK: $focused")
