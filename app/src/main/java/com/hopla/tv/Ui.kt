@@ -190,7 +190,8 @@ suspend fun FocusRequester.focusSoon(): Boolean {
  */
 object FocusLog {
     val on = BuildConfig.VERSION_NAME.startsWith("test-")
-    fun d(msg: String) { if (on) android.util.Log.d("HoplaFocus", msg) }
+    // Warning level: some Fire TVs leave debug lines out of logcat.
+    fun d(msg: String) { if (on) android.util.Log.w("HoplaFocus", msg) }
     fun at(r: androidx.compose.ui.geometry.Rect, scale: Float) =
         "(${(r.left / scale).toInt()},${(r.top / scale).toInt()} ${(r.width / scale).toInt()}x${(r.height / scale).toInt()} dp)"
 }

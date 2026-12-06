@@ -90,6 +90,7 @@ class MainActivity : ComponentActivity() {
         applyLanguagePrefs(player, prefs)
         // Compose paints the whole background itself; the window's own fill would be one more full-screen layer per frame.
         window.setBackgroundDrawable(null)
+        FocusLog.d("Hopla ${BuildConfig.VERSION_NAME} started")
         setContent { App(player, prefs) }
     }
 
