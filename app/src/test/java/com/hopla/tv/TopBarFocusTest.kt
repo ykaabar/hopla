@@ -1,0 +1,130 @@
+package com.hopla.tv
+
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * The top bar: Up from the content lands on the current tab, Down goes back, Back goes to the bar and then home.
+ * Runs in remote-control (keyboard) input mode, as on a Fire TV: in touch mode the tabs cannot take focus at all.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w960dp-h540dp-land-hdpi")
+class TopBarFocusTest {
+    @get:Rule val rule = createComposeRule()
+    private val context: Context get() = ApplicationProvider.getApplicationContext()
+    private val prefs get() = context.getSharedPreferences("bar", Context.MODE_PRIVATE)
+    private val now = System.currentTimeMillis()
+
+    private val channels = List(12) { Channel("Chaîne $it", if (it < 6) "France" else "Sport", "http://127.0.0.1:9/live/$it.ts", "", "c$it") }
+    private val movies = List(30) { Movie("$it", "Film $it", if (it % 2 == 0) "Comédie" else "Drame", "", "http://127.0.0.1:9/movie/$it.mkv", now - it, "7.0", 2020) }
+    private val catalog = Catalog(channels, movies, emptyList())
+    private val went = mutableListOf<Section>()
+    private fun nav(current: Section) = Nav(current, listOf(Section.HOME, Section.LIVE, Section.GUIDE, Section.MOVIES, Section.SHOWS), go = { went += it }, settings = {})
+
+    /** What has the focus after [keys]: its text (merged, so a tab reads as its label), or "no label". */
+    @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+    private fun focusedAfter(keys: List<Key>, content: @Composable () -> Unit): String {
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            val modes = LocalInputModeManager.current
+            SideEffect { modes.requestInputMode(InputMode.Keyboard) }
+            Box(Modifier.fillMaxSize().background(Hopla.Ground)) { content() }
+        }
+        rule.mainClock.advanceTimeBy(1_500)
+        keys.forEach { k ->
+            rule.onRoot().performKeyInput { pressKey(k) }
+            rule.mainClock.advanceTimeBy(600)
+        }
+        rule.mainClock.advanceTimeBy(1_000)
+        val nodes = rule.onAllNodes(isFocused()).fetchSemanticsNodes()
+        return nodes.joinToString(" | ") { n ->
+            val c = n.config
+            listOfNotNull(
+                c.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(),
+                c.getOrNull(SemanticsProperties.Text)?.joinToString { it.text },
+            ).joinToString(" ").ifBlank { "no label" }
+        }.ifBlank { "nothing focused" }
+    }
+
+    @Composable private fun home() = WithTopBar(nav(Section.HOME)) {
+        HomeScreen(ExoPlayer.Builder(context).build(), catalog, History(prefs), channels.withIndex().associate { it.value to it.index + 1 },
+            Epg.EMPTY, now, PreviewSound.OFF, onChannel = {}, onPlay = {}, onMovie = {}, onShow = {})
+    }
+
+    @Composable private fun films() = WithTopBar(nav(Section.MOVIES)) {
+        val tiles = movies.map { Tile("m:${it.id}", it.name, it.group, it.poster, it.added, 7.0, it.year) }
+        VodHub(tiles, emptyList(), prefs, History(prefs), "gm:", "sortMovies", "Rechercher un film", spotOf = { null }) {}
+    }
+
+    @Test fun homeStartsInTheContent() {
+        val focused = focusedAfter(emptyList()) { home() }
+        println("FOCUS home at start: $focused")
+        assertFalse("the bar took the first focus: $focused", focused.contains("Accueil"))
+    }
+
+    @Test fun homeUpReachesTheCurrentTab() {
+        val focused = focusedAfter(listOf(Key.DirectionUp)) { home() }
+        println("FOCUS home after Up: $focused")
+        assertTrue("Up did not land on Accueil: $focused", focused.contains("Accueil"))
+    }
+
+    @Test fun homeBackReachesTheBar() {
+        val focused = focusedAfter(listOf(Key.Back)) { home() }
+        println("FOCUS home after Back: $focused")
+        assertTrue("Back did not land on Accueil: $focused", focused.contains("Accueil"))
+    }
+
+    @Test fun downFromTheBarGoesBack() {
+        val focused = focusedAfter(listOf(Key.DirectionUp, Key.DirectionDown)) { home() }
+        println("FOCUS home after Up, Down: $focused")
+        assertFalse("Down stayed in the bar: $focused", focused.contains("Accueil"))
+        assertFalse("Down lost the focus: $focused", focused == "nothing focused")
+    }
+
+    @Test fun barMovesAcrossTabsWithoutSwitching() {
+        val focused = focusedAfter(listOf(Key.DirectionUp, Key.DirectionRight)) { home() }
+        println("FOCUS home after Up, Right: $focused")
+        assertTrue("Right did not reach Télé: $focused", focused.contains("Télé"))
+        assertTrue("focus alone switched section: $went", went.isEmpty())
+    }
+
+    @Test fun filmsUpReachesFilms() {
+        val focused = focusedAfter(listOf(Key.DirectionUp)) { films() }
+        println("FOCUS films after Up: $focused")
+        assertTrue("Up did not land on Films: $focused", focused.contains("Films"))
+    }
+
+    @Test fun backTwiceFromFilmsGoesHome() {
+        focusedAfter(listOf(Key.Back, Key.Back)) { films() }
+        assertEquals(listOf(Section.HOME), went)
+    }
+}

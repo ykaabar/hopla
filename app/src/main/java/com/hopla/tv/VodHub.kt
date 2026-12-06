@@ -168,7 +168,7 @@ fun noteBatch(prefs: SharedPreferences, kind: String, tiles: List<Tile>) {
 @Composable
 fun VodHub(
     tiles: List<Tile>, resume: List<Tile>, prefs: SharedPreferences, history: History, pinPrefix: String, sortKey: String, searchHint: String,
-    spotOf: suspend (Tile) -> Spot?, nav: Nav, onOpen: (Tile) -> Unit,
+    spotOf: suspend (Tile) -> Spot?, onOpen: (Tile) -> Unit,
 ) {
     // Pinned categories ("gm:<name>" for films, "gs:<name>" for series) come right after "À la une".
     var pinned by remember { mutableStateOf(history.favorites().filter { it.startsWith(pinPrefix) }.map { it.removePrefix(pinPrefix) }.toSet()) }
@@ -235,12 +235,10 @@ fun VodHub(
     var backdrop by remember { mutableStateOf("") }
     LaunchedEffect(details) { if (details != null) backdrop = details.backdrop.ifBlank { focused?.poster.orEmpty() } }
 
-    val menu = remember { FocusRequester() }
     val content = remember { FocusRequester() }
-    val scope = rememberCoroutineScope()
     val ready = if (showShelves) shelves != null else grid != null
-    // Only the first arrival places the focus. Categories change as the menu focus moves over them; taking the
-    // focus back to the posters each time made the menu impossible to browse.
+    // Only the first arrival places the focus: a category changing as the focus moves over the pills must not take
+    // the focus back to the posters each time.
     var landed by remember { mutableStateOf(false) }
     LaunchedEffect(ready) {
         if (!ready || landed) return@LaunchedEffect
@@ -248,20 +246,15 @@ fun VodHub(
         restoring = false
         landed = true
     }
-    // Back in the shelves or grid opens the menu (categories, search); Back there returns here.
-    val toMenu = Modifier.onPreviewKeyEvent {
-        if (it.key == Key.Back) { if (it.type == KeyEventType.KeyUp) menu.requestFocus(); true } else false
-    }
+    val toMenu = Modifier
 
     // Plein cadre: the focused title's artwork fills the TV; its words sit low on the left and the posters run
     // along the bottom. The picture only changes once the focus rests (see backdrop above).
     Box(Modifier.fillMaxSize()) {
         FullBackdrop(backdrop)
-        Row(Modifier.fillMaxSize().padding(18.dp)) {
-            SideMenu(nav, query, { query = it }, searchHint, groups, group, { group = it }, menu, toContent = { scope.launch { content.focusSoon() } },
-                pinned = pinned, onPin = ::pin)
-            Spacer(Modifier.width(26.dp))
-            Column(Modifier.weight(1f).fillMaxHeight()) {
+        // The top bar (drawn by [WithTopBar]) floats over the artwork: the words and posters start under it.
+        Box(Modifier.fillMaxSize().padding(start = 36.dp, end = 18.dp, top = BarSpace, bottom = 18.dp)) {
+            Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (searching) "« ${query.trim()} »" else groupLabel(group), Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.14f))
                         .padding(horizontal = 12.dp, vertical = 5.dp), color = Color.White, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 12.sp,

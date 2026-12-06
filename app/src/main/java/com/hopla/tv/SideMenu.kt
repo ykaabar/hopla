@@ -59,17 +59,6 @@ import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Where the household can go from the "hopla." button. */
-class Nav(
-    val current: Section, val sections: List<Section>, val go: (Section) -> Unit, val settings: () -> Unit, val refresh: () -> Unit = {},
-    /** Opens the category manager (hide categories, parental code). */
-    val categories: () -> Unit = {},
-    /** The Xtream subscription, shown under the section list (null for a plain M3U). */
-    val account: Account? = null,
-    /** Label and action of "Mettre à jour Hopla" when a newer version is published, else null. */
-    val update: Pair<String, () -> Unit>? = null,
-)
-
 /**
  * The one side menu of the app: the "hopla." button switches section (Accueil, Direct, Films, Séries,
  * Paramètres), a search box searches the current section, and the section's categories are listed below,

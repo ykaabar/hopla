@@ -5,6 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.padding
@@ -71,13 +75,19 @@ class ScreenshotTest {
             Programme(now + hour / 2, now + 2 * hour, "Soirée spéciale", ""),
         )
     })
-    private val nav get() = Nav(Section.HOME, listOf(Section.HOME, Section.LIVE, Section.MOVIES, Section.SHOWS), go = {}, settings = {},
+    private fun navAt(current: Section = Section.HOME) = Nav(current, Section.entries.toList(), go = {}, settings = {},
         account = Account(now + 5 * 86_400_000L, 2, false))
+    private val nav get() = navAt()
 
-    @OptIn(ExperimentalTestApi::class)
+    @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
     private fun shot(name: String, keys: List<Key> = emptyList(), content: @Composable () -> Unit) {
         rule.mainClock.autoAdvance = false
-        rule.setContent { Box(Modifier.fillMaxSize().background(Hopla.Ground)) { content() } }
+        rule.setContent {
+            // Remote-control input mode, as on a TV: in touch mode nothing shows the focus.
+            val modes = LocalInputModeManager.current
+            SideEffect { modes.requestInputMode(InputMode.Keyboard) }
+            Box(Modifier.fillMaxSize().background(Hopla.Ground)) { content() }
+        }
         rule.mainClock.advanceTimeBy(1_500)
         // The side menu ignores focus in a screen's first 800 ms (Android clock, which the Compose clock does not move).
         ShadowSystemClock.advanceBy(Duration.ofSeconds(2))
@@ -92,17 +102,18 @@ class ScreenshotTest {
 
     private fun player() = ExoPlayer.Builder(context).build()
 
-    @Test fun home() = shot("01-accueil") {
+    @Composable private fun homeScreen() {
         val v = catalog.visible(GroupFilter())
-        HomeScreen(player(), v, History(prefs), v.live.withIndex().associate { it.value to it.index + 1 }, epg, now, PreviewSound.OFF, nav,
-            onChannel = {}, onPlay = {}, onMovie = {}, onShow = {})
+        WithTopBar(nav) {
+            HomeScreen(player(), v, History(prefs), v.live.withIndex().associate { it.value to it.index + 1 }, epg, now, PreviewSound.OFF,
+                onChannel = {}, onPlay = {}, onMovie = {}, onShow = {})
+        }
     }
 
-    @Test fun homeMenu() = shot("02-accueil-menu", listOf(Key.DirectionLeft)) {
-        val v = catalog.visible(GroupFilter())
-        HomeScreen(player(), v, History(prefs), v.live.withIndex().associate { it.value to it.index + 1 }, epg, now, PreviewSound.OFF, nav,
-            onChannel = {}, onPlay = {}, onMovie = {}, onShow = {})
-    }
+    @Test fun home() = shot("01-accueil") { homeScreen() }
+
+    /** Up from the first row: the top bar, on the current tab. */
+    @Test fun homeBar() = shot("02-accueil-barre", listOf(Key.DirectionUp)) { homeScreen() }
 
     @Test fun live() = shot("03-direct", listOf(Key.DirectionCenter)) {
         LiveScreen(player(), catalog.visible(GroupFilter()).live, prefs, History(prefs), epg, now, PreviewSound.OFF, null, nav)
@@ -110,8 +121,10 @@ class ScreenshotTest {
 
     @Test fun films() = shot("04-films") {
         val tiles = movies.map { Tile("m:${it.id}", it.name, it.group, it.poster, it.added, it.rating.toDouble(), it.year) }
-        VodHub(tiles, tiles.take(2).map { it.copy(progress = 0.4f) }, prefs, History(prefs), "gm:", "sortMovies", "Rechercher un film",
-            spotOf = { Spot("", "Un voyage à travers l'Alsace, de Strasbourg à Mulhouse.", "Comédie", "1 h 52") }, nav = nav) {}
+        WithTopBar(navAt(Section.MOVIES)) {
+            VodHub(tiles, tiles.take(2).map { it.copy(progress = 0.4f) }, prefs, History(prefs), "gm:", "sortMovies", "Rechercher un film",
+                spotOf = { Spot("", "Un voyage à travers l'Alsace, de Strasbourg à Mulhouse.", "Comédie", "1 h 52") }) {}
+        }
     }
 
     @Test fun movie() = shot("05-film") {
@@ -151,13 +164,17 @@ class ScreenshotTest {
     })
 
     @Test fun guide() = shot("12-guide") {
-        GuideScreen(player(), catalog.visible(GroupFilter()).live, channels.withIndex().associate { it.value to it.index + 1 }, History(prefs), evening, now,
-            PreviewSound.OFF, nav) {}
+        WithTopBar(navAt(Section.GUIDE)) {
+            GuideScreen(player(), catalog.visible(GroupFilter()).live, channels.withIndex().associate { it.value to it.index + 1 }, History(prefs), evening, now,
+                PreviewSound.OFF) {}
+        }
     }
 
     @Test fun guideAhead() = shot("13-guide-plus-tard", listOf(Key.DirectionDown, Key.DirectionRight, Key.DirectionRight, Key.DirectionRight)) {
-        GuideScreen(player(), catalog.visible(GroupFilter()).live, channels.withIndex().associate { it.value to it.index + 1 }, History(prefs), evening, now,
-            PreviewSound.OFF, nav) {}
+        WithTopBar(navAt(Section.GUIDE)) {
+            GuideScreen(player(), catalog.visible(GroupFilter()).live, channels.withIndex().associate { it.value to it.index + 1 }, History(prefs), evening, now,
+                PreviewSound.OFF) {}
+        }
     }
 
     @Test fun liveFull() = shot("14-plein-ecran") {

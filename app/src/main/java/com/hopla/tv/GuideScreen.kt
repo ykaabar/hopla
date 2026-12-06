@@ -86,7 +86,7 @@ fun pickAt(list: List<Programme>, t: Long): Programme? =
 @Composable
 fun GuideScreen(
     player: ExoPlayer, channels: List<Channel>, numbers: Map<Channel, Int>, history: History, epg: Epg, now: Long,
-    previewSound: PreviewSound, nav: Nav, onWatch: (Channel) -> Unit,
+    previewSound: PreviewSound, onWatch: (Channel) -> Unit,
 ) {
     val favs = remember { history.favorites().filter { it.startsWith("c:") }.map { it.removePrefix("c:") }.toSet() }
     // Only channels the guide knows anything about: a row of blanks tells nothing.
@@ -129,11 +129,9 @@ fun GuideScreen(
     var notice by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(notice) { if (notice != null) { delay(2_500); notice = null } }
 
-    val menu = remember { FocusRequester() }
     val grid = remember { FocusRequester() }
     var gridFocused by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
-    val scope = rememberCoroutineScope()
     LaunchedEffect(rows != null) { if (rows != null) grid.focusSoon() }
     // The selected row settles third from the top, like the other lists of the app.
     LaunchedEffect(row, rows) { if (shown.isNotEmpty()) list.animateScrollToItem((row - 2).coerceAtLeast(0)) }
@@ -168,11 +166,9 @@ fun GuideScreen(
     val animatedStart by animateFloatAsState(((windowStart - base) / 60_000L).toFloat(), tween(220), label = "guide-scroll")
 
     Box(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxSize().padding(18.dp)) {
-            SideMenu(nav, query, { query = it }, "Rechercher une chaîne", groups, group, { group = it }, menu,
-                toContent = { scope.launch { grid.focusSoon() } })
-            Spacer(Modifier.width(18.dp))
-            Column(Modifier.weight(1f).fillMaxHeight()) {
+        // The top bar (drawn by [WithTopBar]) floats above: the guide starts under it.
+        Box(Modifier.fillMaxSize().padding(start = 36.dp, end = 36.dp, top = BarSpace, bottom = 18.dp)) {
+            Column(Modifier.fillMaxSize()) {
                 Details(channel, numbers[channel] ?: 0, selected, now, channel != null && selected != null && (channel.url to selected.start) in reminded, player)
                 Spacer(Modifier.height(10.dp))
                 when {
@@ -189,23 +185,23 @@ fun GuideScreen(
                                     .onFocusChanged { gridFocused = it.isFocused }
                                     .onKeyEvent {
                                         if (it.type != KeyEventType.KeyDown) {
-                                            // OK acts on release, Back opens the menu (categories, search).
+                                            // OK acts on release; Back is left to the top bar.
                                             val ok = it.key == Key.DirectionCenter || it.key == Key.Enter || it.key == Key.NumPadEnter
                                             if (ok) { activate(); return@onKeyEvent true }
-                                            if (it.key == Key.Back) { menu.requestFocus(); return@onKeyEvent true }
                                             return@onKeyEvent false
                                         }
                                         when (it.key) {
                                             Key.DirectionDown -> { if (row < shown.lastIndex) row++; true }
-                                            Key.DirectionUp -> { if (row > 0) row--; true }
+                                            // Up from the first channel goes on to the top bar.
+                                            Key.DirectionUp -> if (row > 0) { row--; true } else false
                                             Key.DirectionRight -> { val p = selected; programmes.firstOrNull { n -> p != null && n.start >= p.stop }?.let(::show); true }
                                             Key.DirectionLeft -> {
                                                 val p = selected
                                                 val before = programmes.lastOrNull { b -> p != null && b.stop <= p.start }
-                                                // At the first programme, Left opens the menu like everywhere else.
-                                                if (before != null) { show(before); true } else { menu.requestFocus(); true }
+                                                if (before != null) show(before)
+                                                true
                                             }
-                                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Back -> true
+                                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> true
                                             else -> false
                                         }
                                     }

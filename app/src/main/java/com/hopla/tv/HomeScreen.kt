@@ -64,7 +64,7 @@ import androidx.media3.ui.PlayerView
 @Composable
 fun HomeScreen(
     player: ExoPlayer, catalog: Catalog, history: History, numbers: Map<Channel, Int>, epg: Epg, now: Long,
-    previewSound: PreviewSound, nav: Nav,
+    previewSound: PreviewSound,
     onChannel: (Channel) -> Unit, onPlay: (Playable) -> Unit, onMovie: (Movie) -> Unit, onShow: (Show) -> Unit,
 ) {
     val byUrl = remember(catalog) { catalog.live.associateBy { it.url } }
@@ -86,10 +86,6 @@ fun HomeScreen(
     val movies by produceState(emptyList<Movie>(), catalog) { value = withContext(Dispatchers.Default) { catalog.movies.sortedByDescending { it.added }.take(15) } }
     val shows by produceState(emptyList<Show>(), catalog) { value = withContext(Dispatchers.Default) { catalog.shows.sortedByDescending { it.added }.take(15) } }
     val first = remember { FocusRequester() }
-    val results = remember { FocusRequester() }
-    val handle = remember { FocusRequester() }
-    var query by remember { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
 
     LaunchedEffect(hero, previewSound) {
@@ -103,12 +99,8 @@ fun HomeScreen(
     }
     LaunchedEffect(Unit) { first.focusSoon() }
 
-    Row(Modifier.fillMaxSize().padding(18.dp)) {
-        // Home has no categories: its menu is the section switch and a search across everything.
-        SideMenu(nav, query, { query = it }, "Rechercher partout", emptyList(), null, {}, handle,
-            toContent = { scope.launch { if (isSearching(query)) results.focusSoon() else first.focusSoon() } })
-        Spacer(Modifier.width(18.dp))
-        Box(Modifier.weight(1f).fillMaxHeight()) { if (isSearching(query)) SearchResults(catalog, numbers, query, results, onChannel, onMovie, onShow) else Pivot(0f, 30.dp) { LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(bottom = 300.dp)) {
+    // The top bar (drawn by [WithTopBar]) floats above: the rows start under it.
+    Box(Modifier.fillMaxSize().padding(start = 36.dp, top = BarSpace)) { Pivot(0f, 30.dp) { LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(top = 6.dp, end = 36.dp, bottom = 300.dp)) {
             item {
                 // The whole hero takes the focus (OK = Regarder): when only its button did, the list scrolled that
                 // button to the top of the screen and pushed the live picture out of view.
@@ -182,7 +174,6 @@ fun HomeScreen(
                     modifier = favoriteKeys { toggleMyList(context, history, "s:${s.id}", s.title) }) } }
             }
         } } }
-    }
 }
 
 @Composable

@@ -394,14 +394,7 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
                     is Movie -> MovieDetail(page, src, history, cat.movies, onOpen = { movie = it }) { item, fromStart -> playing = Triple(listOf(item), 0, fromStart) }
                     is Show -> ShowDetail(page, src, history) { queue, i -> playing = Triple(queue, i, false) }
                     else -> Box(Modifier.fillMaxSize().background(Hopla.Ground)) {
-                        when {
-                        section == Section.HOME -> HomeScreen(
-                            player, cat, history, numbers, epg, now, previewSound, nav,
-                            onChannel = { liveStart = it; section = Section.LIVE },
-                            onPlay = { playing = Triple(listOf(it), 0, false) },
-                            onMovie = { movie = it }, onShow = { show = it },
-                        )
-                        section == Section.LIVE -> key(liveStart) {
+                        if (section == Section.LIVE) key(liveStart) {
                             LiveScreen(player, cat.live, prefs, history, epg, now, previewSound, liveStart, nav,
                                 // Replay from the start of the programme, as long as it has lasted so far (plus a margin).
                                 replayUrl = { ch, prog ->
@@ -409,24 +402,33 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
                                     src.xtream?.timeshift(ch, prog.start, minutes.coerceAtLeast(10), account?.zone.orEmpty())
                                 },
                                 onFull = { watching = it })
-                        }
-                        section == Section.GUIDE -> GuideScreen(player, cat.live, numbers, history, epg, now, previewSound, nav) { ch -> liveStart = ch; section = Section.LIVE }
-                        section == Section.MOVIES -> movieTiles.let { list ->
-                            if (list == null) Loading() else saved.SaveableStateProvider("movies") {
-                                VodHub(list, remember(list) { list.filter { it.progress > 0f } }, prefs, history, "gm:", "sortMovies", "Rechercher un film", spotOf = { t ->
-                                    val info = src.movieInfo(t.key.removePrefix("m:"))
-                                    Spot(info.backdrop, info.plot, info.genre, fmtDuration(info.duration))
-                                }, nav = nav) { t -> movie = moviesById[t.key.removePrefix("m:")] }
-                        }
-                    }
-                    section == Section.SHOWS -> showTiles.let { list ->
-                        val resumeIds = remember(cat, playing == null) { history.resume().map { it.showId }.toSet() }
-                        if (list == null) Loading() else saved.SaveableStateProvider("shows") {
-                            VodHub(list, remember(list, resumeIds) { list.filter { it.key.removePrefix("s:") in resumeIds } }, prefs, history, "gs:", "sortShows", "Rechercher une série", spotOf = { t ->
-                                showsById[t.key.removePrefix("s:")]?.let { Spot(it.backdrop, it.plot, it.genre, "") }
-                            }, nav = nav) { t -> show = showsById[t.key.removePrefix("s:")] }
-                        }
-                    }
+                        } else WithTopBar(nav) {
+                            when (section) {
+                                Section.HOME -> HomeScreen(
+                                    player, cat, history, numbers, epg, now, previewSound,
+                                    onChannel = { liveStart = it; section = Section.LIVE },
+                                    onPlay = { playing = Triple(listOf(it), 0, false) },
+                                    onMovie = { movie = it }, onShow = { show = it },
+                                )
+                                Section.GUIDE -> GuideScreen(player, cat.live, numbers, history, epg, now, previewSound) { ch -> liveStart = ch; section = Section.LIVE }
+                                Section.MOVIES -> movieTiles.let { list ->
+                                    if (list == null) Loading() else saved.SaveableStateProvider("movies") {
+                                        VodHub(list, remember(list) { list.filter { it.progress > 0f } }, prefs, history, "gm:", "sortMovies", "Rechercher un film", spotOf = { t ->
+                                            val info = src.movieInfo(t.key.removePrefix("m:"))
+                                            Spot(info.backdrop, info.plot, info.genre, fmtDuration(info.duration))
+                                        }) { t -> movie = moviesById[t.key.removePrefix("m:")] }
+                                    }
+                                }
+                                Section.SHOWS -> showTiles.let { list ->
+                                    val resumeIds = remember(cat, playing == null) { history.resume().map { it.showId }.toSet() }
+                                    if (list == null) Loading() else saved.SaveableStateProvider("shows") {
+                                        VodHub(list, remember(list, resumeIds) { list.filter { it.key.removePrefix("s:") in resumeIds } }, prefs, history, "gs:", "sortShows", "Rechercher une série", spotOf = { t ->
+                                            showsById[t.key.removePrefix("s:")]?.let { Spot(it.backdrop, it.plot, it.genre, "") }
+                                        }) { t -> show = showsById[t.key.removePrefix("s:")] }
+                                    }
+                                }
+                                else -> {}
+                            }
                         }
                     }
                 }
