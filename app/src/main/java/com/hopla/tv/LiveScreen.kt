@@ -335,7 +335,7 @@ fun LiveScreen(
                         groupLabel(group), index + 1, n, replay, null)
                 }
             }
-            if (hint && !bandeau) Text("Haut et Bas changent de chaîne", Modifier.align(Alignment.TopCenter).padding(top = 28.dp).clip(CircleShape)
+            if (hint && !bandeau) Text("Haut et Bas changent de chaîne", Modifier.align(Alignment.TopCenter).padding(top = 150.dp).clip(CircleShape)
                 .background(Hopla.Ground.copy(alpha = 0.75f)).padding(horizontal = 18.dp, vertical = 9.dp),
                 color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
         }

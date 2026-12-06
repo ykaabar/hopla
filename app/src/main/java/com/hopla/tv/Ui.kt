@@ -289,7 +289,7 @@ fun PosterCard(
             Img(image, Modifier.fillMaxSize(), fallback = title)
             if (progress > 0f) Progress(progress, Modifier.align(Alignment.BottomCenter).padding(8.dp).fillMaxWidth())
         }
-        if (showTitle) Text(title, color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
+        if (showTitle) Text(title, color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -305,13 +305,13 @@ fun ChannelCard(number: Int, channel: Channel, onClick: () -> Unit, modifier: Mo
             Text("$number", Modifier.padding(6.dp).clip(CircleShape).background(Hopla.Ground.copy(alpha = 0.6f)).padding(horizontal = 7.dp, vertical = 2.dp),
                 color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         }
-        Text(channel.name, color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
+        Text(channel.name, color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (now.isNotBlank()) Text(now, color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (now.isNotBlank()) Text(now, color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
-/** Wide card (16:9) used for "Reprendre" and episodes. */
+/** Wide card (16:9) used for "Continuer à regarder" and episodes. */
 @Composable
 fun WideCard(title: String, subtitle: String, image: String, progress: Float, onClick: () -> Unit, modifier: Modifier = Modifier, focus: Modifier = Modifier) {
     Column(modifier.width(195.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -319,8 +319,8 @@ fun WideCard(title: String, subtitle: String, image: String, progress: Float, on
             Img(image, Modifier.fillMaxSize())
             if (progress > 0f) Progress(progress, Modifier.align(Alignment.BottomCenter).padding(8.dp).fillMaxWidth())
         }
-        Text(title, color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (subtitle.isNotBlank()) Text(subtitle, color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (subtitle.isNotBlank()) Text(subtitle, color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

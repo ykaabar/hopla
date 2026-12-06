@@ -145,11 +145,10 @@ private fun CategoryLists(
         Column(Modifier.weight(1f).padding(end = 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Catégories masquées", color = Hopla.Text, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 28.sp)
             Text(
-                "Une catégorie masquée disparaît partout : listes, accueil, recherche et « Reprendre ». " +
+                "Une catégorie masquée disparaît partout : listes, accueil, recherche et « Continuer à regarder ». " +
                     "Les catégories pour adultes sont masquées d'office, même celles que le fournisseur ajoutera plus tard.",
                 color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 13.5.sp, lineHeight = 19.sp,
             )
-            Text("OK : masquer ou afficher  ·  Retour : terminer", color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 12.sp)
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 kinds.forEachIndexed { i, k ->
                     val on = k == kind

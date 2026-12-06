@@ -288,9 +288,15 @@ private fun Details(ch: Channel?, number: Int, p: Programme?, now: Long, reminde
                     }
                 }
                 if (p.desc.isNotBlank()) Text(p.desc, color = Hopla.Text.copy(alpha = 0.8f), fontFamily = Hopla.Body, fontSize = 13.sp, lineHeight = 17.sp,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(if (airing) "OK : regarder" else if (reminded) "OK : retirer le rappel" else "OK : me prévenir quand ça commence",
-                    color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 12.sp)
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // What OK does on the selected programme, drawn as the button it is (the grid holds the focus).
+                Row(Modifier.padding(top = 2.dp).clip(CircleShape).background(if (airing) Hopla.Accent else Hopla.AccentSoft).padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (airing) Icons.Play else Icons.Bell, null, Modifier.size(13.dp), tint = if (airing) Hopla.OnAccent else Hopla.Accent)
+                    Spacer(Modifier.width(7.dp))
+                    Text(if (airing) "Regarder" else if (reminded) "Retirer le rappel" else "Me prévenir quand ça commence",
+                        color = if (airing) Hopla.OnAccent else Hopla.Accent, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
             }
         }
         Box(Modifier.width(249.dp).height(140.dp).clip(RoundedCornerShape(18.dp)).background(Color.Black)) {
@@ -372,7 +378,7 @@ private fun GuideRow(
                     }
                     Column {
                         Text(p.title, color = if (isSel) Hopla.OnAccent else Hopla.Text, fontFamily = Hopla.Body,
-                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(hhmm(p.start), color = if (isSel) Hopla.OnAccentDim else Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 12.sp, maxLines = 1)
                     }
                 }

@@ -49,7 +49,7 @@ class History(private val prefs: SharedPreferences) {
         return if (dur > 0) (position(url).toFloat() / dur).coerceIn(0f, 1f) else 0f
     }
 
-    /** Remembers where [p] stopped; nearly finished counts as watched and leaves "Reprendre". */
+    /** Remembers where [p] stopped; nearly finished counts as watched and leaves "Continuer à regarder". */
     fun save(p: Playable, pos: Long, dur: Long) {
         if (dur <= 0 || pos < 10_000) return
         if (pos > dur * 0.95) return finish(p)

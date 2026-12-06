@@ -128,7 +128,7 @@ fun shelvesOf(kind: String, tiles: List<Tile>, resume: List<Tile>, since: Long =
 }
 
 private fun buildShelves(tiles: List<Tile>, resume: List<Tile>, since: Long) = Shelves(buildList {
-    if (resume.isNotEmpty()) add("Reprendre" to resume)
+    if (resume.isNotEmpty()) add("Continuer à regarder" to resume)
     if (since != Long.MAX_VALUE) {
         val fresh = tiles.filter { it.added > since }
         if (fresh.isNotEmpty()) add("Arrivés avec la dernière mise à jour" to sortTiles(fresh, Sort.ADDED).take(40))

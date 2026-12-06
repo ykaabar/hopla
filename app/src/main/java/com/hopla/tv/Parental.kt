@@ -5,7 +5,7 @@ import org.json.JSONArray
 import java.security.MessageDigest
 
 /** The three lists a category can belong to; [prefix] keeps a "Sport" in Direct apart from a "Sport" in Films. */
-enum class Kind(val prefix: String, val label: String) { LIVE("l:", "Direct"), MOVIES("m:", "Films"), SHOWS("s:", "Séries") }
+enum class Kind(val prefix: String, val label: String) { LIVE("l:", "Télé"), MOVIES("m:", "Films"), SHOWS("s:", "Séries") }
 
 /**
  * Words providers use for adult categories ("XXX", "ADULTES", "+18", "FOR ADULTS"…). Such a category is hidden

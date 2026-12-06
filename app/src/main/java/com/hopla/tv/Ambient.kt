@@ -97,7 +97,12 @@ fun Screensaver(items: List<Showcase>, onShown: (Showcase?) -> Unit) {
                 Text("À voir", color = Hopla.Accent, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 Text(it.title, Modifier.widthIn(max = 480.dp), color = Hopla.Text, fontFamily = Hopla.Display, fontWeight = FontWeight.Bold, fontSize = 24.sp,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text("OK : ouvrir  ·  une autre touche : revenir", color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 12.sp)
+                // OK opens it (any other key just wakes the TV): drawn as the button it is.
+                Row(Modifier.padding(top = 8.dp).clip(CircleShape).background(Hopla.Accent).padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Play, null, Modifier.size(14.dp), tint = Hopla.OnAccent)
+                    Text("Ouvrir", color = Hopla.OnAccent, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                }
             }
         }
     }
@@ -135,7 +140,7 @@ fun ReminderBanner(r: Reminder, logo: String, onGo: () -> Unit, onDismiss: () ->
             Text(r.title, color = if (f) Hopla.OnAccent else Hopla.Text, fontFamily = Hopla.Display, fontWeight = FontWeight.Bold, fontSize = 16.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text("OK : y aller", Modifier.padding(end = 16.dp).clip(CircleShape).background(if (f) Hopla.OnAccent.copy(alpha = 0.12f) else Hopla.Chip)
+        Text("Y aller", Modifier.padding(end = 16.dp).clip(CircleShape).background(if (f) Hopla.OnAccent.copy(alpha = 0.12f) else Hopla.Chip)
             .padding(horizontal = 10.dp, vertical = 5.dp), color = if (f) Hopla.OnAccent else Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 12.sp)
     }
 }
