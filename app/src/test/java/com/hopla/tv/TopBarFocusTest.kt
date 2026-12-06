@@ -63,8 +63,16 @@ class TopBarFocusTest {
         keys.forEach { k ->
             rule.onRoot().performKeyInput { pressKey(k) }
             rule.mainClock.advanceTimeBy(600)
+            // Lists are worked out on background threads: give them real time, then a frame.
+            Thread.sleep(300)
+            rule.mainClock.advanceTimeBy(400)
+            println("TRACE after $k: ${focused()}")
         }
         rule.mainClock.advanceTimeBy(1_000)
+        return focused()
+    }
+
+    private fun focused(): String {
         val nodes = rule.onAllNodes(isFocused()).fetchSemanticsNodes()
         return nodes.joinToString(" | ") { n ->
             val c = n.config
@@ -149,6 +157,27 @@ class TopBarFocusTest {
         }
         println("FOCUS télé after Back: $focused")
         assertTrue("Back did not land on Télé: $focused", focused.contains("Télé"))
+    }
+
+    /** Pick a category on the pills, then Down: the posters of that category, not the bar or the pills again. */
+    @Test fun filmsCategoryThenDownReachesPosters() {
+        val focused = focusedAfter(listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionDown)) { films() }
+        println("FOCUS films after Up, Right, Down: $focused")
+        assertTrue("Down from a category did not reach a poster: $focused", focused.contains("Film"))
+    }
+
+    @Test fun filmsCategoryThenOkReachesPosters() {
+        val focused = focusedAfter(listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionCenter)) { films() }
+        println("FOCUS films after Up, Right, OK: $focused")
+        assertTrue("OK on a category did not reach a poster: $focused", focused.contains("Film"))
+    }
+
+    @Test fun teleCategoryThenDownReachesCards() {
+        val focused = focusedAfter(listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionDown)) {
+            WithTopBar(nav(Section.LIVE)) { LiveScreen(ExoPlayer.Builder(context).build(), channels, prefs, History(prefs), Epg.EMPTY, now, channels[3]) }
+        }
+        println("FOCUS télé after Up, Right, Down: $focused")
+        assertTrue("Down from a category did not reach a channel card: $focused", focused.contains("Chaîne"))
     }
 
     @Test fun backTwiceFromFilmsGoesHome() {
