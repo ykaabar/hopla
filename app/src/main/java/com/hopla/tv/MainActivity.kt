@@ -125,6 +125,8 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
     // Hidden categories (adult ones by default) and the manager that changes them, behind the parental code.
     var filter by remember { mutableStateOf(GroupFilter.load(prefs)) }
     var managing by remember { mutableStateOf(false) }
+    // Réglages, the page behind the gear of the top bar.
+    var reglages by remember { mutableStateOf(false) }
     // The connection form only shows when there is no saved playlist or the household asks for it. With a saved
     // one, a load that fails (server down, panel busy) shows the problem and "Réessayer", never an empty form.
     var form by remember { mutableStateOf(link.isBlank()) }
@@ -239,14 +241,15 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
     val numbers = remember(cat) { HashMap<Channel, Int>().apply { cat.live.forEachIndexed { i, ch -> putIfAbsent(ch, i + 1) } } }
     val sections = remember(cat) {
         listOfNotNull(Section.HOME, Section.LIVE, Section.GUIDE.takeIf { cat.guide.isNotBlank() },
-            Section.MOVIES.takeIf { cat.movies.isNotEmpty() }, Section.SHOWS.takeIf { cat.shows.isNotEmpty() })
+            Section.MOVIES.takeIf { cat.movies.isNotEmpty() }, Section.SHOWS.takeIf { cat.shows.isNotEmpty() }, Section.MY_LIST, Section.SEARCH)
     }
     // The guide is big and slow to fetch: it arrives in the background and the screens fill in when it does.
     LaunchedEffect(cat.guide) {
         val wanted = cat.live.map { it.epgId }.filter { it.isNotEmpty() }.toSet()
         epg = withContext(Dispatchers.IO) { runCatching { src.guide(cat.guide, wanted, System.currentTimeMillis()) }.onFailure { android.util.Log.w("Hopla", "guide", it) }.getOrDefault(Epg.EMPTY) }
     }
-    val nav = Nav(section, sections, go = { liveStart = null; section = it }, settings = { player.stop(); settings = true }, refresh = { load(userAction = false, refresh = true) },
+    val nav = Nav(section, sections, go = { liveStart = null; section = it }, settings = { player.stop(); reglages = true },
+        refresh = { reglages = false; load(userAction = false, refresh = true) },
         categories = { player.stop(); managing = true },
         account = account,
         update = update?.let { u ->
@@ -260,7 +263,12 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
         })
     // Films and series pages show no video, so the live preview must not keep streaming behind them.
     LaunchedEffect(section, movie, show) {
-        if (section == Section.MOVIES || section == Section.SHOWS || movie != null || show != null) player.stop()
+        if (section == Section.MOVIES || section == Section.SHOWS || section == Section.MY_LIST || section == Section.SEARCH || movie != null || show != null) player.stop()
+    }
+    if (reglages) {
+        BackHandler { reglages = false }
+        SettingsPage(nav, onConnection = { settings = true }, onBack = { reglages = false })
+        return
     }
     // Back on the home screen quits only when pressed twice: one press too many used to close Hopla by surprise.
     BackHandler(enabled = playing == null && movie == null && show == null && section == Section.HOME) {
@@ -406,7 +414,7 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
                                         onFull = { watching = it })
                                 }
                                 Section.HOME -> HomeScreen(
-                                    player, cat, history, numbers, epg, now, previewSound,
+                                    player, cat, history, numbers, epg, now, previewSound, prefs,
                                     onChannel = { liveStart = it; section = Section.LIVE },
                                     onPlay = { playing = Triple(listOf(it), 0, false) },
                                     onMovie = { movie = it }, onShow = { show = it },
@@ -427,6 +435,11 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
                                             showsById[t.key.removePrefix("s:")]?.let { Spot(it.backdrop, it.plot, it.genre, "") }
                                         }) { t -> show = showsById[t.key.removePrefix("s:")] }
                                     }
+                                }
+                                Section.MY_LIST -> MyListScreen(cat, history, numbers, epg, now,
+                                    onChannel = { liveStart = it; section = Section.LIVE }, onMovie = { movie = it }, onShow = { show = it })
+                                Section.SEARCH -> saved.SaveableStateProvider("search") {
+                                    SearchPage(cat, numbers, onChannel = { liveStart = it; section = Section.LIVE }, onMovie = { movie = it }, onShow = { show = it })
                                 }
                                 else -> {}
                             }

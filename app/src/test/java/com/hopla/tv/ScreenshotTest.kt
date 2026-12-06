@@ -113,7 +113,7 @@ class ScreenshotTest {
     @Composable private fun homeScreen() {
         val v = catalog.visible(GroupFilter())
         WithTopBar(nav) {
-            HomeScreen(player(), v, History(prefs), v.live.withIndex().associate { it.value to it.index + 1 }, epg, now, PreviewSound.OFF,
+            HomeScreen(player(), v, History(prefs), v.live.withIndex().associate { it.value to it.index + 1 }, epg, now, PreviewSound.OFF, prefs,
                 onChannel = {}, onPlay = {}, onMovie = {}, onShow = {})
         }
     }
@@ -160,6 +160,25 @@ class ScreenshotTest {
         WithTopBar(navAt(Section.MOVIES)) {
             AllCategories("Catégories de films", "films", "Retour aux films", groups, setOf("Comédie", "Enfants"), null, onOpen = {}, onPin = {}, onBack = {})
         }
+    }
+
+    @Test fun myList() = shot("17-ma-liste") {
+        val h = History(prefs)
+        listOf("m:0", "m:3", "s:1", "c:${channels[8].url}", "c:${channels[0].url}").forEach { h.toggleFavorite(it) }
+        WithTopBar(navAt(Section.MY_LIST)) {
+            MyListScreen(catalog.visible(GroupFilter()), h, channels.withIndex().associate { it.value to it.index + 1 }, epg, now, {}, {}, {})
+        }
+    }
+
+    @Test fun search() = shot("18-chercher") {
+        WithTopBar(navAt(Section.SEARCH)) {
+            SearchPage(catalog.visible(GroupFilter()), channels.withIndex().associate { it.value to it.index + 1 }, {}, {}, {})
+        }
+    }
+
+    @Test fun reglages() = shot("19-reglages") {
+        SettingsPage(Nav(Section.HOME, Section.entries.toList(), go = {}, settings = {}, account = Account(now + 40 * 86_400_000L, 2, false),
+            update = "Mettre à jour Hopla (v0.9)" to {}), onConnection = {}, onBack = {})
     }
 
     @Test fun movie() = shot("05-film") {

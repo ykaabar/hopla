@@ -69,7 +69,8 @@ import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 
 enum class Section(val label: String, val icon: ImageVector) {
-    HOME("Accueil", Icons.Home), LIVE("Télé", Icons.Tv), GUIDE("Guide", Icons.Guide), MOVIES("Films", Icons.Film), SHOWS("Séries", Icons.Series)
+    HOME("Accueil", Icons.Home), LIVE("Télé", Icons.Tv), GUIDE("Guide", Icons.Guide), MOVIES("Films", Icons.Film), SHOWS("Séries", Icons.Series),
+    MY_LIST("Ma liste", Icons.Star), SEARCH("Chercher", Icons.Search)
 }
 
 /** Image cards can't be filled with the accent, so their focus is an accent ring plus the same lift. */

@@ -77,7 +77,7 @@ class TopBarFocusTest {
 
     @Composable private fun home() = WithTopBar(nav(Section.HOME)) {
         HomeScreen(ExoPlayer.Builder(context).build(), catalog, History(prefs), channels.withIndex().associate { it.value to it.index + 1 },
-            Epg.EMPTY, now, PreviewSound.OFF, onChannel = {}, onPlay = {}, onMovie = {}, onShow = {})
+            Epg.EMPTY, now, PreviewSound.OFF, prefs, onChannel = {}, onPlay = {}, onMovie = {}, onShow = {})
     }
 
     @Composable private fun films() = WithTopBar(nav(Section.MOVIES)) {

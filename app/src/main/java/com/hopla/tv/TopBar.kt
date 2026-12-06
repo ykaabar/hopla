@@ -130,9 +130,9 @@ fun TopBar(nav: Nav, tab: FocusRequester, toContent: () -> Unit, modifier: Modif
                     // lands on it. Once the bar has the focus, every tab is one press away.
                     modifier = (if (here) Modifier.focusRequester(tab) else Modifier).focusProperties { canFocus = here || inside }.height(31.dp),
                 ) { f ->
-                    if (sec.label == "Chercher") Icon(Icons.Search, null, Modifier.padding(start = 12.dp).size(14.dp),
+                    if (sec == Section.SEARCH) Icon(Icons.Search, null, Modifier.padding(start = 12.dp).size(14.dp),
                         tint = if (f) Hopla.OnAccent else if (here) Hopla.Accent else Hopla.Text)
-                    Text(sec.label, Modifier.padding(start = if (sec.label == "Chercher") 6.dp else 15.dp, end = 15.dp),
+                    Text(sec.label, Modifier.padding(start = if (sec == Section.SEARCH) 6.dp else 15.dp, end = 15.dp),
                         color = if (f) Hopla.OnAccent else if (here) Hopla.Accent else Hopla.Text,
                         fontFamily = Hopla.Body, fontWeight = if (f || here) FontWeight.Bold else FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
                 }
