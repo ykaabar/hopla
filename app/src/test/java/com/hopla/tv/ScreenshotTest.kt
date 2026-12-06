@@ -154,6 +154,19 @@ class ScreenshotTest {
         }
     }
 
+    /** A 720p TV with the system's large text, after picking a category and pressing Down: the posters must be there. */
+    @Config(qualifiers = "w853dp-h480dp-land-hdpi")
+    @Test fun filmsSmallScreenBigText() = shot("04d-films-petit-ecran", listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionDown)) {
+        val tiles = movies.map { Tile("m:${it.id}", it.name, it.group, it.poster, it.added, it.rating.toDouble(), it.year) }
+        val d = androidx.compose.ui.platform.LocalDensity.current
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, 1.3f)) {
+            WithTopBar(navAt(Section.MOVIES)) {
+                VodHub(tiles, emptyList(), prefs, History(prefs), "gm:", "sortMovies", "Rechercher un film",
+                    spotOf = { Spot("", "Un voyage à travers l'Alsace, de Strasbourg à Mulhouse, et retour par les Vosges.", "Comédie", "1 h 52") }) {}
+            }
+        }
+    }
+
     @Test fun allCategories() = shot("04c-toutes-categories", listOf(Key.DirectionRight)) {
         val groups = listOf("Comédie" to 1204, "Drame" to 3027, "Policier" to 1117, "Action" to 2310, "Animation" to 742, "Aventure" to 915,
             "Documentaire" to 388, "Films de Noël" to 164, "Science-fiction" to 672, "Thriller" to 1498, "VOSTFR" to 2051, "Western" to 203, "Enfants" to 486)

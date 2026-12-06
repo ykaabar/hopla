@@ -171,6 +171,16 @@ class TopBarFocusTest {
         assertTrue("Down twice from a category did not reach a poster: $focused", focused.contains("Film"))
     }
 
+    /** Same on a 720p TV with the system's large text. */
+    @Config(qualifiers = "w853dp-h480dp-land-hdpi")
+    @Test fun filmsCategoryThenDownOnASmallScreenWithBigText() {
+        val focused = focusedAfter(listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionDown)) {
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, 1.3f)) { films() }
+        }
+        assertTrue("small screen, big text: Down from a category did not reach a poster: $focused", focused.contains("Film"))
+    }
+
     @Test fun filmsCategoryThenOkReachesPosters() {
         val focused = focusedAfter(listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionCenter)) { films() }
         println("FOCUS films after Up, Right, OK: $focused")

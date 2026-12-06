@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.drawWithContent
@@ -264,11 +265,13 @@ fun VodHub(
     val scope = rememberCoroutineScope()
     // OK on a pill (or Ouvrir in all categories) goes down to the posters once that category's list is there.
     var toPosters by remember { mutableStateOf(false) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     LaunchedEffect(toPosters, builtFor, ready) {
         if (!toPosters) return@LaunchedEffect
         if (if (showShelves) shelves != null else builtFor == "$group|$sort|$query" && grid != null) {
             // Focus first: clearing the flag first would cancel this very effect before the focus moves.
-            content.focusSoon()
+            // Should that poster not take it, the remote's own way down still applies.
+            if (!content.focusSoon()) focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
             toPosters = false
         }
     }
@@ -305,8 +308,9 @@ fun VodHub(
                     Spacer(Modifier.weight(1f))
                     Text(grid?.let { "${count(it.size)} titres" }.orEmpty(), color = Color.White.copy(alpha = 0.8f), fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 }
-                Spacer(Modifier.weight(1f))
-                Spotlight(focused, details)
+                // The spotlight takes the room left and gives way first: on a smaller screen or with bigger text, the
+                // posters keep their height (squeezed to nothing, there was nothing left to select).
+                Box(Modifier.weight(1f).fillMaxWidth().clipToBounds(), contentAlignment = Alignment.BottomStart) { Spotlight(focused, details) }
                 Spacer(Modifier.height(10.dp))
                 Box(Modifier.fillMaxWidth().height(232.dp)) {
                     val list = grid
