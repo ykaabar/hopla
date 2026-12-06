@@ -199,7 +199,7 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
     var update by remember { mutableStateOf<Update?>(null) }
     LaunchedEffect(Unit) {
         update = withContext(Dispatchers.IO) { runCatching { checkUpdate(context) }.getOrNull() }
-        update?.let { Toast.makeText(context, "Nouvelle version de Hopla (${it.name}) : menu hopla. › Mettre à jour", Toast.LENGTH_LONG).show() }
+        update?.let { Toast.makeText(context, "Nouvelle version de Hopla (${it.name}) : Réglages › Mettre à jour", Toast.LENGTH_LONG).show() }
     }
 
     val full = catalog
@@ -394,16 +394,17 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
                     is Movie -> MovieDetail(page, src, history, cat.movies, onOpen = { movie = it }) { item, fromStart -> playing = Triple(listOf(item), 0, fromStart) }
                     is Show -> ShowDetail(page, src, history) { queue, i -> playing = Triple(queue, i, false) }
                     else -> Box(Modifier.fillMaxSize().background(Hopla.Ground)) {
-                        if (section == Section.LIVE) key(liveStart) {
-                            LiveScreen(player, cat.live, prefs, history, epg, now, previewSound, liveStart, nav,
-                                // Replay from the start of the programme, as long as it has lasted so far (plus a margin).
-                                replayUrl = { ch, prog ->
-                                    val minutes = ((System.currentTimeMillis() - prog.start) / 60_000L).toInt() + 10
-                                    src.xtream?.timeshift(ch, prog.start, minutes.coerceAtLeast(10), account?.zone.orEmpty())
-                                },
-                                onFull = { watching = it })
-                        } else WithTopBar(nav) {
+                        WithTopBar(nav) {
                             when (section) {
+                                Section.LIVE -> key(liveStart) {
+                                    LiveScreen(player, cat.live, prefs, history, epg, now, liveStart,
+                                        // Replay from the start of the programme, as long as it has lasted so far (plus a margin).
+                                        replayUrl = { ch, prog ->
+                                            val minutes = ((System.currentTimeMillis() - prog.start) / 60_000L).toInt() + 10
+                                            src.xtream?.timeshift(ch, prog.start, minutes.coerceAtLeast(10), account?.zone.orEmpty())
+                                        },
+                                        onFull = { watching = it })
+                                }
                                 Section.HOME -> HomeScreen(
                                     player, cat, history, numbers, epg, now, previewSound,
                                     onChannel = { liveStart = it; section = Section.LIVE },

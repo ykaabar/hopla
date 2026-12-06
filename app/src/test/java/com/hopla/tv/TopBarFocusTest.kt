@@ -135,6 +135,22 @@ class TopBarFocusTest {
         assertTrue("Right did not reach the next pill: $focused", focused.contains("Comédie"))
     }
 
+    @Test fun teleOpensOnTheCurrentChannelCard() {
+        val focused = focusedAfter(emptyList()) {
+            WithTopBar(nav(Section.LIVE)) { LiveScreen(ExoPlayer.Builder(context).build(), channels, prefs, History(prefs), Epg.EMPTY, now, channels[3]) }
+        }
+        println("FOCUS télé at start: $focused")
+        assertTrue("Télé did not start on its channel card: $focused", focused.contains("Chaîne 3"))
+    }
+
+    @Test fun teleBackReachesTheBar() {
+        val focused = focusedAfter(listOf(Key.Back)) {
+            WithTopBar(nav(Section.LIVE)) { LiveScreen(ExoPlayer.Builder(context).build(), channels, prefs, History(prefs), Epg.EMPTY, now, channels[3]) }
+        }
+        println("FOCUS télé after Back: $focused")
+        assertTrue("Back did not land on Télé: $focused", focused.contains("Télé"))
+    }
+
     @Test fun backTwiceFromFilmsGoesHome() {
         focusedAfter(listOf(Key.Back, Key.Back)) { films() }
         assertEquals(listOf(Section.HOME), went)

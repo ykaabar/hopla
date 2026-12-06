@@ -55,7 +55,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** Lets a screen under [WithTopBar] hide the bar while it takes the whole TV (all categories, full-screen TV). */
-class BarState { var hidden by mutableStateOf(false) }
+class BarState {
+    var hidden by mutableStateOf(false)
+    /** Bumped to send the focus to the current tab (once the bar is on screen). */
+    var focusTab by mutableStateOf(0)
+}
 
 val LocalBar = staticCompositionLocalOf<BarState?> { null }
 

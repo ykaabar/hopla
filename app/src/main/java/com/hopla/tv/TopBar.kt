@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -80,6 +81,7 @@ fun WithTopBar(nav: Nav, modifier: Modifier = Modifier, scrim: Boolean = false, 
                 }
                 .focusRequester(body).focusRestorer(),
         ) { ProvideBar(bar, content) }
+        LaunchedEffect(bar.focusTab) { if (bar.focusTab > 0) tab.focusSoon() }
         if (!bar.hidden) TopBar(nav, tab, toContent = { scope.launch { body.focusSoon() } }, scrim = scrim)
     }
 }
@@ -116,7 +118,7 @@ fun TopBar(nav: Nav, tab: FocusRequester, toContent: () -> Unit, modifier: Modif
             Text(".", color = Hopla.Accent, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 22.5.sp)
         }
         Row(
-            Modifier.clip(CircleShape).background(if (scrim) Hopla.Ground.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.07f)).padding(4.5.dp),
+            Modifier.clip(CircleShape).background(if (scrim || nav.current == Section.LIVE) Hopla.Ground.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.07f)).padding(4.5.dp),
             horizontalArrangement = Arrangement.spacedBy(4.5.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             nav.sections.forEach { sec ->

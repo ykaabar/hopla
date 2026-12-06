@@ -474,3 +474,18 @@ private fun LetterWheel(letters: List<Char>, letter: Char, onLetter: (Char) -> U
         Text("A-Z", color = Hopla.TextDim, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 12.sp)
     }
 }
+
+/** Filter chips: every option visible at once, one press to pick (the old button cycled through them). */
+@Composable
+fun SortChips(sorts: List<Sort>, sort: Sort, onSort: (Sort) -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Trier", Modifier.padding(end = 4.dp), color = Hopla.TextDim, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+        sorts.forEach { s ->
+            val on = s == sort
+            FocusRow(onClick = { onSort(s) }, shape = CircleShape, idle = if (on) Hopla.AccentSoft else Hopla.Chip, modifier = Modifier.height(26.dp)) { f ->
+                Text(s.label, Modifier.padding(horizontal = 12.dp), color = if (f) Hopla.OnAccent else if (on) Hopla.Accent else Hopla.Text,
+                    fontFamily = Hopla.Body, fontWeight = if (on || f) FontWeight.Bold else FontWeight.Medium, fontSize = 12.sp)
+            }
+        }
+    }
+}

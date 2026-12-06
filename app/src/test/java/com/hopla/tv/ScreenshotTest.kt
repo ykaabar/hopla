@@ -80,7 +80,7 @@ class ScreenshotTest {
     private val nav get() = navAt()
 
     @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
-    private fun shot(name: String, keys: List<Key> = emptyList(), content: @Composable () -> Unit) {
+    private fun shot(name: String, keys: List<Key> = emptyList(), idleFirst: Boolean = false, content: @Composable () -> Unit) {
         rule.mainClock.autoAdvance = false
         rule.setContent {
             // Remote-control input mode, as on a TV: in touch mode nothing shows the focus.
@@ -89,13 +89,21 @@ class ScreenshotTest {
             Box(Modifier.fillMaxSize().background(Hopla.Ground)) { content() }
         }
         rule.mainClock.advanceTimeBy(1_500)
-        // The side menu ignores focus in a screen's first 800 ms (Android clock, which the Compose clock does not move).
+        // Screens that time themselves (the Télé bandeau) read the Android clock, which the Compose clock does not move.
         ShadowSystemClock.advanceBy(Duration.ofSeconds(2))
+        if (idleFirst) {
+            // Nobody touches the remote for a while: the Télé bandeau fades.
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(6))
+            rule.mainClock.advanceTimeBy(1_500)
+        }
         keys.forEach { k ->
             rule.onRoot().performKeyInput { pressKey(k) }
             rule.mainClock.advanceTimeBy(600)
         }
         rule.mainClock.advanceTimeBy(1_000)
+        // Lists are worked out on background threads: give them a moment of real time, then a frame to show up.
+        Thread.sleep(400)
+        rule.mainClock.advanceTimeBy(500)
         File("build/shots").mkdirs()
         rule.onRoot().captureRoboImage("build/shots/$name.png")
     }
@@ -115,8 +123,18 @@ class ScreenshotTest {
     /** Up from the first row: the top bar, on the current tab. */
     @Test fun homeBar() = shot("02-accueil-barre", listOf(Key.DirectionUp)) { homeScreen() }
 
-    @Test fun live() = shot("03-direct", listOf(Key.DirectionCenter)) {
-        LiveScreen(player(), catalog.visible(GroupFilter()).live, prefs, History(prefs), epg, now, PreviewSound.OFF, null, nav)
+    /** Télé as it opens: the channel full screen, the bandeau over it (bar, what is on, pills, channel cards). */
+    @Test fun live() = shot("03-tele-bandeau") {
+        WithTopBar(navAt(Section.LIVE)) {
+            LiveScreen(player(), catalog.visible(GroupFilter()).live, prefs, History(prefs), epg, now, null)
+        }
+    }
+
+    /** Back with the bandeau hidden: the bandeau comes back, the focus on the top bar. */
+    @Test fun liveBack() = shot("03b-tele-retour", listOf(Key.Back), idleFirst = true) {
+        WithTopBar(navAt(Section.LIVE)) {
+            LiveScreen(player(), catalog.visible(GroupFilter()).live, prefs, History(prefs), epg, now, null)
+        }
     }
 
     @Test fun films() = shot("04-films") {
@@ -194,8 +212,11 @@ class ScreenshotTest {
         }
     }
 
-    @Test fun liveFull() = shot("14-plein-ecran") {
-        LiveScreen(player(), catalog.visible(GroupFilter()).live, prefs, History(prefs), epg, now, PreviewSound.OFF, channels[2], nav)
+    /** The bandeau has faded; Down changes channel (the cards above and below name the neighbours). */
+    @Test fun liveFull() = shot("14-plein-ecran", listOf(Key.DirectionDown), idleFirst = true) {
+        WithTopBar(navAt(Section.LIVE)) {
+            LiveScreen(player(), catalog.visible(GroupFilter()).live, prefs, History(prefs), epg, now, channels[2])
+        }
     }
 
     @Test fun screensaver() = shot("15-veille") {
