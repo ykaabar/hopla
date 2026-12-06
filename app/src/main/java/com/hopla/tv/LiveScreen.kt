@@ -84,6 +84,7 @@ fun LiveScreen(
     onFull: (Boolean) -> Unit = {},
 ) {
     var favs by remember { mutableStateOf(history.favorites().filter { it.startsWith("c:") }.map { it.removePrefix("c:") }.toSet()) }
+    var homeUrl by remember { mutableStateOf(history.homeChannel) }
     // Categories put first: "gl:" (shared with the guide), and "g:" from the earlier Télé screen.
     var pinned by remember { mutableStateOf(history.favorites().filter { it.startsWith("gl:") || it.startsWith("g:") }.map { it.substringAfter(':') }.toSet()) }
     val counts by produceState<List<Pair<String, Int>>?>(null, channels) {
@@ -374,7 +375,14 @@ fun LiveScreen(
                             else ActionPill(Icons.Tv, "Retour au direct", { backToLive(ch) }, engaged = true)
                         }
                         ActionPill(Icons.Lang, "Langues", { sheet = true })
-                        previous?.takeIf { it != ch }?.let { p -> ActionPill(Icons.Restart, p.name.take(18), { jumpTo(p) }) }
+                        // The home screen's big picture: this channel, whatever was watched last.
+                        val atHome = homeUrl == ch.url
+                        ActionPill(Icons.Home, "À l'accueil", {
+                            history.homeChannel = if (atHome) null else ch.url
+                            homeUrl = history.homeChannel
+                            notice = if (atHome) "L'accueil montre de nouveau la dernière chaîne regardée" else "${ch.name} sera sur l'accueil"
+                        }, engaged = atHome)
+                        previous?.takeIf { it != ch }?.let { p -> ActionPill(Icons.Restart, p.name.take(14), { jumpTo(p) }) }
                     }
                 }
                 CategoryRow(groups, group, pinned + FAVS, counts?.size ?: 0, onFocusGroup = { group = it }, onEnter = { toCard++ },
@@ -386,9 +394,14 @@ fun LiveScreen(
                         FocusCard(
                             onClick = { play(c) }, shape = RoundedCornerShape(13.dp), tile = if (playing) Color.White else Color.White.copy(alpha = 0.1f),
                             modifier = (if (i == index.coerceAtLeast(0)) Modifier.focusRequester(cardFocus) else Modifier)
-                                .then(favoriteKeys { toggleFavorite(c) }).width(if (playing) 178.dp else 158.dp).height(76.dp),
+                                .then(favoriteKeys { toggleFavorite(c) }).width(if (playing) 228.dp else 208.dp).height(76.dp),
                         ) { _ ->
-                            Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Row(Modifier.fillMaxSize().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            // The logo first: recognised before the name is read.
+                            Box(Modifier.width(52.dp).height(38.dp).clip(RoundedCornerShape(9.dp)).background(Hopla.LogoTile), contentAlignment = Alignment.Center) {
+                                Img(c.logo, Modifier.padding(4.dp).fillMaxSize(), ContentScale.Fit, fallback = initials(c.name), fallbackSize = 12.sp)
+                            }
+                            Column(Modifier.padding(horizontal = 10.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (c.url in favs) Icon(Icons.Star, "Favori", Modifier.padding(end = 4.dp).size(11.dp), tint = if (playing) Color(0xFF8A6A12) else Hopla.Accent)
                                     Text("${numbers[c] ?: ""}" + if (playing) " · en cours" else "", color = if (playing) Color(0xFF6B5A2A) else Hopla.TextDim,
@@ -398,6 +411,7 @@ fun LiveScreen(
                                     fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(epg.now(c, now)?.title ?: groupLabel(c.group), color = if (playing) Color(0xFF3B3F4A) else Hopla.TextDim, fontFamily = Hopla.Body,
                                     fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                             }
                         }
                     }

@@ -416,7 +416,18 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
                                 Section.HOME -> HomeScreen(
                                     player, cat, history, numbers, epg, now, previewSound, prefs,
                                     onChannel = { liveStart = it; section = Section.LIVE },
-                                    onPlay = { playing = Triple(listOf(it), 0, false) },
+                                    // An episode picked up from home comes with the rest of its series, so its end
+                                    // proposes the next episode (it used to play alone and end on "passer le générique").
+                                    onPlay = { p ->
+                                        val sh = showsById[p.showId]
+                                        if (p.showId.isBlank() || sh == null) playing = Triple(listOf(p), 0, false)
+                                        else scope.launch {
+                                            val info = withContext(Dispatchers.IO) { runCatching { src.showInfo(sh.id) }.getOrNull() }
+                                            val queue = info?.let { episodeQueue(sh, it.episodes) }.orEmpty()
+                                            val at = queue.indexOfFirst { it.url == p.url }
+                                            playing = if (at >= 0) Triple(queue, at, false) else Triple(listOf(p), 0, false)
+                                        }
+                                    },
                                     onMovie = { movie = it }, onShow = { show = it },
                                 )
                                 Section.GUIDE -> GuideScreen(player, cat.live, numbers, history, epg, now, previewSound) { ch -> liveStart = ch; section = Section.LIVE }

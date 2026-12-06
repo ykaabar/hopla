@@ -29,7 +29,7 @@ class History(private val prefs: SharedPreferences) {
         val id = Integer.toHexString(link.trim().hashCode())
         if (prefs.getString("historyFor", null) == id) return
         val e = prefs.edit().putString("historyFor", id)
-        listOf("resume", "recentLive", "favorites", "last", "group", "reminders").forEach { e.remove(it) }
+        listOf("resume", "recentLive", "favorites", "last", "group", "reminders", "home").forEach { e.remove(it) }
         prefs.all.keys.filter { it.startsWith("pos:") || it.startsWith("dur:") }.forEach { e.remove(it) }
         e.apply()
     }
@@ -84,6 +84,11 @@ class History(private val prefs: SharedPreferences) {
     }
 
     val lastChannel get() = prefs.getString("last", null)?.let(::unmask)
+    /** The channel the household chose for the home screen's hero; null: the last one watched. */
+    var homeChannel: String?
+        get() = prefs.getString("home", null)?.let(::unmask)
+        set(v) { prefs.edit().apply { if (v == null) remove("home") else putString("home", mask(v)) }.apply() }
+
     var lastGroup: String?
         get() = prefs.getString("group", null)
         set(v) = prefs.edit().putString("group", v).apply()

@@ -72,7 +72,9 @@ fun HomeScreen(
 ) {
     val byUrl = remember(catalog) { catalog.live.associateBy { it.url } }
     val recent = remember(catalog) { history.recentChannels().mapNotNull { byUrl[it] } }
-    val hero = recent.firstOrNull { !isSeparator(it.name) } ?: catalog.live.firstOrNull { !isSeparator(it.name) } ?: catalog.live.first()
+    // The channel chosen with "À l'accueil" in Télé, else the last one watched, else the first.
+    val hero = remember(catalog) { history.homeChannel?.let { byUrl[it] } }
+        ?: recent.firstOrNull { !isSeparator(it.name) } ?: catalog.live.firstOrNull { !isSeparator(it.name) } ?: catalog.live.first()
     var favorites by remember(catalog) { mutableStateOf(history.favorites()) }
     // "Mes chaînes": the favourites first, then the ones watched lately; a new household sees the first channels.
     val channels = remember(catalog, favorites) {
