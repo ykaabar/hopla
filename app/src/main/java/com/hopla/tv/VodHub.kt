@@ -266,7 +266,11 @@ fun VodHub(
     var toPosters by remember { mutableStateOf(false) }
     LaunchedEffect(toPosters, builtFor, ready) {
         if (!toPosters) return@LaunchedEffect
-        if (if (showShelves) shelves != null else builtFor == "$group|$sort|$query" && grid != null) { content.focusSoon(); toPosters = false }
+        if (if (showShelves) shelves != null else builtFor == "$group|$sort|$query" && grid != null) {
+            // Focus first: clearing the flag first would cancel this very effect before the focus moves.
+            content.focusSoon()
+            toPosters = false
+        }
     }
     var browsing by remember { mutableStateOf(false) }
     if (browsing) {
@@ -291,10 +295,15 @@ fun VodHub(
                 CategoryRow(groups, group, pinned, counts?.size ?: 0, onFocusGroup = { group = it }, onEnter = { toPosters = true },
                     onAll = { browsing = true }, focus = pill)
                 // Inside one category: how many titles, and how to sort them (not on the curated shelves).
-                if (!showShelves) Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(grid?.let { "${count(it.size)} titres" }.orEmpty(), color = Color.White.copy(alpha = 0.8f), fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    Spacer(Modifier.weight(1f))
+                // Under the pills, on the left, so the remote meets them on its way down; Down from them goes to the posters.
+                if (!showShelves) Row(Modifier.fillMaxWidth().padding(top = 8.dp).onPreviewKeyEvent {
+                    if (it.key != Key.DirectionDown) return@onPreviewKeyEvent false
+                    if (it.type == KeyEventType.KeyDown) toPosters = true
+                    true
+                }, verticalAlignment = Alignment.CenterVertically) {
                     if (sorts.size > 1) SortChips(sorts, sort, { sort = it; prefs.edit().putString(sortKey, it.name).apply() })
+                    Spacer(Modifier.weight(1f))
+                    Text(grid?.let { "${count(it.size)} titres" }.orEmpty(), color = Color.White.copy(alpha = 0.8f), fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 }
                 Spacer(Modifier.weight(1f))
                 Spotlight(focused, details)

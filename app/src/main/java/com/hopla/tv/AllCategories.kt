@@ -48,6 +48,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -117,7 +118,15 @@ fun CategoryRow(
     }
     Pivot(0f, 4.dp) {
         LazyRow(
-            modifier.fillMaxWidth().onFocusChanged { inside = it.hasFocus }.focusGroup(),
+            modifier.fillMaxWidth().onFocusChanged { inside = it.hasFocus }
+                // Down goes into the list, like OK, wherever the list starts on screen (it used to land on whatever
+                // happened to sit under the pill, such as the sort buttons on the right).
+                .onPreviewKeyEvent {
+                    if (it.key != Key.DirectionDown) return@onPreviewKeyEvent false
+                    if (it.type == KeyEventType.KeyDown) onEnter()
+                    true
+                }
+                .focusGroup(),
             state = state, horizontalArrangement = Arrangement.spacedBy(7.5.dp), verticalAlignment = Alignment.CenterVertically,
             contentPadding = PaddingValues(vertical = 4.dp, horizontal = 2.dp),
         ) {
