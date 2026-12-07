@@ -8,6 +8,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -50,6 +52,11 @@ class TopBarFocusTest {
     private val went = mutableListOf<Section>()
     private fun nav(current: Section) = Nav(current, listOf(Section.HOME, Section.LIVE, Section.GUIDE, Section.MOVIES, Section.SHOWS), go = { went += it }, settings = {})
 
+    /** MainActivity's frame around every screen (kept in step with it). */
+    @OptIn(ExperimentalComposeUiApi::class)
+    private fun appFrame(r: androidx.compose.ui.focus.FocusRequester): Modifier =
+        Modifier.focusRequester(r).then(androidx.compose.ui.Modifier.focusRestorer())
+
     /** What has the focus after [keys]: its text (merged, so a tab reads as its label), or "no label". */
     @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
     private fun focusedAfter(keys: List<Key>, content: @Composable () -> Unit): String {
@@ -57,7 +64,11 @@ class TopBarFocusTest {
         rule.setContent {
             val modes = LocalInputModeManager.current
             SideEffect { modes.requestInputMode(InputMode.Keyboard) }
-            Box(Modifier.fillMaxSize().background(Hopla.Ground)) { content() }
+            // The same frame as MainActivity's App around the screens, so the focus behaves as in the real app.
+            val app = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
+            Box(Modifier.fillMaxSize().background(Hopla.Ground)) {
+                Box(Modifier.fillMaxSize().then(appFrame(app))) { content() }
+            }
         }
         rule.mainClock.advanceTimeBy(1_500)
         keys.forEach { k ->
