@@ -21,7 +21,8 @@ jobs:
       - name: Test and build
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest assembleDebug
+          # On failure, the focus tests once more with their output (the focus diary), then fail anyway.
+          ./gradlew testDebugUnitTest assembleDebug || { SHOW_TEST_OUTPUT=1 ./gradlew testDebugUnitTest --tests '*TopBarFocusTest*' --rerun-tasks; exit 1; }
 
       # Screens as base64 in the log ("SHOT <name> <part> <data>"), readable where artifacts are not.
       - name: Print screenshots

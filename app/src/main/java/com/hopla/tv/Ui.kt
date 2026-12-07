@@ -190,7 +190,8 @@ suspend fun FocusRequester.focusSoon(): Boolean {
  * "adb logcat -s HoplaFocus" to see on a real TV where the focus goes. Silent in releases.
  */
 object FocusLog {
-    val on = BuildConfig.VERSION_NAME.startsWith("test-")
+    /** On in test builds, and in the focus tests. */
+    var on = BuildConfig.VERSION_NAME.startsWith("test-")
     // Warning level: some Fire TVs leave debug lines out of logcat.
     fun d(msg: String) { if (on) android.util.Log.w("HoplaFocus", msg) }
     /** Same, with the call stack: who moved the focus there. */

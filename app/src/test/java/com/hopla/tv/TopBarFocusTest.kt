@@ -60,6 +60,9 @@ class TopBarFocusTest {
     /** What has the focus after [keys]: its text (merged, so a tab reads as its label), or "no label". */
     @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
     private fun focusedAfter(keys: List<Key>, content: @Composable () -> Unit): String {
+        // The focus diary, printed with the test's output: who moved the focus where.
+        FocusLog.on = true
+        org.robolectric.shadows.ShadowLog.stream = System.out
         rule.mainClock.autoAdvance = false
         rule.setContent {
             val modes = LocalInputModeManager.current

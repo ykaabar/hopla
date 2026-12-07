@@ -50,6 +50,7 @@ android {
                 // A failing test says why in the CI log (what had the focus, for the focus tests).
                 it.testLogging {
                     events("failed")
+                    showStandardStreams = System.getenv("SHOW_TEST_OUTPUT") != null
                     exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
                 }
             }
