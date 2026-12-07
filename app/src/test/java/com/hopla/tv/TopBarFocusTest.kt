@@ -9,7 +9,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -55,7 +55,7 @@ class TopBarFocusTest {
     /** MainActivity's frame around every screen (kept in step with it). */
     @OptIn(ExperimentalComposeUiApi::class)
     private fun appFrame(r: androidx.compose.ui.focus.FocusRequester): Modifier =
-        Modifier.focusRequester(r).then(androidx.compose.ui.Modifier.focusRestorer())
+        Modifier.focusRequester(r).focusGroup()
 
     /** What has the focus after [keys]: its text (merged, so a tab reads as its label), or "no label". */
     @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)

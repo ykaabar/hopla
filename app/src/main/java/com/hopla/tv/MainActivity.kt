@@ -16,6 +16,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -376,7 +377,9 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
         true
     }) {
     @OptIn(ExperimentalComposeUiApi::class)
-    Box(Modifier.fillMaxSize().focusRequester(contentFocus).focusRestorer()) {
+    // A plain focus group, not a focus restorer: nested in the top bar's own restorer, it sent the focus meant for a
+    // poster back to the current tab (seen on a Fire TV 4K Plus: nothing below the category pills could be reached).
+    Box(Modifier.fillMaxSize().focusRequester(contentFocus).focusGroup()) {
         val p = playing
         when {
             p != null -> VodPlayer(player, prefs, history, p.first, p.second, p.third) { playing = null }
