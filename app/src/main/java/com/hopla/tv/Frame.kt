@@ -136,7 +136,7 @@ fun RailButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: 
         modifier.onKeyEvent {
             val ok = it.key == Key.DirectionCenter || it.key == Key.Enter || it.key == Key.NumPadEnter
             if (ok && it.type == KeyEventType.KeyUp) { onClick(); true } else ok
-        }.focusable(interactionSource = source).width(104.dp),
+        }.remembered().focusable(interactionSource = source).width(104.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         val fill = when { focused -> Color.White; engaged -> Hopla.Accent; else -> Color.Black.copy(alpha = 0.5f) }
@@ -166,7 +166,7 @@ fun ActionPill(icon: ImageVector, label: String, onClick: () -> Unit, modifier: 
         modifier.onKeyEvent {
             val ok = it.key == Key.DirectionCenter || it.key == Key.Enter || it.key == Key.NumPadEnter
             if (ok && it.type == KeyEventType.KeyUp) { onClick(); true } else ok
-        }.focusable(interactionSource = source).height(44.dp).clip(CircleShape).background(fill)
+        }.remembered().focusable(interactionSource = source).height(44.dp).clip(CircleShape).background(fill)
             .padding(start = 16.dp, end = 20.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

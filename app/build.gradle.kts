@@ -45,7 +45,15 @@ android {
         unitTests {
             // Screenshots (ScreenshotTest) need the app's fonts and layouts.
             isIncludeAndroidResources = true
-            all { it.systemProperty("roborazzi.test.record", "true") }
+            all {
+                it.systemProperty("roborazzi.test.record", "true")
+                // A failing test says why in the CI log (what had the focus, for the focus tests).
+                it.testLogging {
+                    events("failed")
+                    showStandardStreams = System.getenv("SHOW_TEST_OUTPUT") != null
+                    exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                }
+            }
         }
     }
     compileOptions {

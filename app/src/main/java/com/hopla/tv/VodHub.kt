@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.drawWithContent
@@ -128,7 +129,7 @@ fun shelvesOf(kind: String, tiles: List<Tile>, resume: List<Tile>, since: Long =
 }
 
 private fun buildShelves(tiles: List<Tile>, resume: List<Tile>, since: Long) = Shelves(buildList {
-    if (resume.isNotEmpty()) add("Reprendre" to resume)
+    if (resume.isNotEmpty()) add("Continuer à regarder" to resume)
     if (since != Long.MAX_VALUE) {
         val fresh = tiles.filter { it.added > since }
         if (fresh.isNotEmpty()) add("Arrivés avec la dernière mise à jour" to sortTiles(fresh, Sort.ADDED).take(40))
@@ -168,13 +169,22 @@ fun noteBatch(prefs: SharedPreferences, kind: String, tiles: List<Tile>) {
 @Composable
 fun VodHub(
     tiles: List<Tile>, resume: List<Tile>, prefs: SharedPreferences, history: History, pinPrefix: String, sortKey: String, searchHint: String,
-    spotOf: suspend (Tile) -> Spot?, nav: Nav, onOpen: (Tile) -> Unit,
+    spotOf: suspend (Tile) -> Spot?, onOpen: (Tile) -> Unit,
 ) {
     // Pinned categories ("gm:<name>" for films, "gs:<name>" for series) come right after "À la une".
     var pinned by remember { mutableStateOf(history.favorites().filter { it.startsWith(pinPrefix) }.map { it.removePrefix(pinPrefix) }.toSet()) }
-    val groups = remember(tiles, pinned) {
-        val all = tiles.mapTo(LinkedHashSet()) { it.group }.filter { it.isNotBlank() }
-        listOf(MY_LIST, FEATURED) + all.filter { it in pinned } + all.filterNot { it in pinned }
+    // Every category with its number of titles, in the provider's order: one pass over up to 161 000 titles, so in
+    // the background.
+    val counts by produceState<List<Pair<String, Int>>?>(null, tiles) {
+        value = withContext(Dispatchers.Default) {
+            val m = LinkedHashMap<String, Int>()
+            for (t in tiles) if (t.group.isNotBlank()) m[t.group] = (m[t.group] ?: 0) + 1
+            m.entries.map { it.key to it.value }
+        }
+    }
+    val groups = remember(counts, pinned) {
+        val all = counts.orEmpty().map { it.first }
+        listOf(FEATURED) + all.filter { it in pinned } + all.filterNot { it in pinned }
     }
     val context = androidx.compose.ui.platform.LocalContext.current
     // Ma liste: the titles kept with a long OK (or the page's Ma liste button), newest first. Tile keys are "m:id"
@@ -189,7 +199,7 @@ fun VodHub(
         if (g == FEATURED || g == MY_LIST) return
         val added = history.toggleFavorite(pinPrefix + g)
         pinned = if (added) pinned + g else pinned - g
-        android.widget.Toast.makeText(context, if (added) "${groupLabel(g)} épinglée en haut" else "${groupLabel(g)} n'est plus épinglée", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(context, if (added) "${groupLabel(g)} : mise en premier" else "${groupLabel(g)} : retirée du début", android.widget.Toast.LENGTH_SHORT).show()
     }
     var group by rememberSaveable { mutableStateOf(FEATURED) }
     val sorts = remember(tiles) { availableSorts(tiles) }
@@ -203,14 +213,18 @@ fun VodHub(
     // The curated shelves keep their own order: a name sort made "À la une" start with "24 Hours…".
     val shelves by produceState<Shelves?>(null, tiles, resume) { value = withContext(Dispatchers.Default) { shelvesOf(pinPrefix, tiles, resume, newSince(prefs, pinPrefix)) } }
     // One category (or the search results) at a time; categories change as the menu focus moves, so wait a beat.
+    // Which list the grid holds ("group|sort|query"), so the focus never goes down into the previous category's posters.
+    var builtFor by remember { mutableStateOf("") }
     val grid by produceState<List<Tile>?>(null, tiles, group, sort, query, keyed, mine) {
         value = null
+        val wanted = "$group|$sort|$query"
         if (isSearching(query)) { val k = keyed ?: return@produceState; delay(200); value = withContext(Dispatchers.Default) { sortTiles(searchIn(k, query, limit = 500), sort) } }
         else if (group == MY_LIST) value = withContext(Dispatchers.Default) {
             val keys = mine.toSet()
             tiles.filter { it.key in keys }.sortedBy { mine.indexOf(it.key) }
         }
         else if (group != FEATURED) { delay(250); value = withContext(Dispatchers.Default) { sortTiles(tiles.filter { it.group == group }, sort) } }
+        builtFor = wanted
     }
     val showShelves = !searching && group == FEATURED
     var focused by remember { mutableStateOf<Tile?>(null) }
@@ -235,12 +249,10 @@ fun VodHub(
     var backdrop by remember { mutableStateOf("") }
     LaunchedEffect(details) { if (details != null) backdrop = details.backdrop.ifBlank { focused?.poster.orEmpty() } }
 
-    val menu = remember { FocusRequester() }
     val content = remember { FocusRequester() }
-    val scope = rememberCoroutineScope()
     val ready = if (showShelves) shelves != null else grid != null
-    // Only the first arrival places the focus. Categories change as the menu focus moves over them; taking the
-    // focus back to the posters each time made the menu impossible to browse.
+    // Only the first arrival places the focus: a category changing as the focus moves over the pills must not take
+    // the focus back to the posters each time.
     var landed by remember { mutableStateOf(false) }
     LaunchedEffect(ready) {
         if (!ready || landed) return@LaunchedEffect
@@ -248,41 +260,70 @@ fun VodHub(
         restoring = false
         landed = true
     }
-    // Back in the shelves or grid opens the menu (categories, search); Back there returns here.
-    val toMenu = Modifier.onPreviewKeyEvent {
-        if (it.key == Key.Back) { if (it.type == KeyEventType.KeyUp) menu.requestFocus(); true } else false
+    val toMenu = Modifier
+    val pill = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    // OK on a pill (or Ouvrir in all categories) goes down to the posters once that category's list is there.
+    var toPosters by remember { mutableStateOf(false) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    LaunchedEffect(toPosters, builtFor, ready) {
+        if (!toPosters) return@LaunchedEffect
+        FocusLog.d("toPosters wait: builtFor=$builtFor wanted=$group|$sort|$query ready=$ready")
+        if (if (showShelves) shelves != null else builtFor == "$group|$sort|$query" && grid != null) {
+            // Focus first: clearing the flag first would cancel this very effect before the focus moves.
+            // Should that poster not take it, the remote's own way down still applies.
+            FocusLog.d("toPosters: group=$group shelves=$showShelves grid=${grid?.size}")
+            if (!content.focusSoon()) FocusLog.d("toPosters fallback moveFocus(Down)=" + focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down))
+            toPosters = false
+        }
+    }
+    var browsing by remember { mutableStateOf(false) }
+    if (browsing) {
+        AllCategories(
+            if (kind == "s:") "Catégories de séries" else "Catégories de films", if (kind == "s:") "séries" else "films",
+            if (kind == "s:") "Retour aux séries" else "Retour aux films", counts.orEmpty(), pinned, group,
+            onOpen = { g -> group = g; browsing = false; toPosters = true },
+            onPin = ::pin,
+            // Back lands on the pill of the category that was under the remote.
+            onBack = { g -> if (g != null) group = g; browsing = false; scope.launch { pill.focusSoon() } },
+        )
+        return
     }
 
     // Plein cadre: the focused title's artwork fills the TV; its words sit low on the left and the posters run
     // along the bottom. The picture only changes once the focus rests (see backdrop above).
     Box(Modifier.fillMaxSize()) {
         FullBackdrop(backdrop)
-        Row(Modifier.fillMaxSize().padding(18.dp)) {
-            SideMenu(nav, query, { query = it }, searchHint, groups, group, { group = it }, menu, toContent = { scope.launch { content.focusSoon() } },
-                pinned = pinned, onPin = ::pin)
-            Spacer(Modifier.width(26.dp))
-            Column(Modifier.weight(1f).fillMaxHeight()) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (searching) "« ${query.trim()} »" else groupLabel(group), Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.14f))
-                        .padding(horizontal = 12.dp, vertical = 5.dp), color = Color.White, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 12.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    grid?.takeIf { !showShelves }?.let {
-                        Text("${it.size} titres", Modifier.padding(start = 10.dp), color = Color.White.copy(alpha = 0.75f), fontFamily = Hopla.Body, fontSize = 12.sp)
+        // The top bar (drawn by [WithTopBar]) floats over the artwork: the words and posters start under it.
+        Box(Modifier.fillMaxSize().padding(start = 36.dp, end = 18.dp, top = BarSpace, bottom = 18.dp)) {
+            Column(Modifier.fillMaxSize()) {
+                CategoryRow(groups, group, pinned, counts?.size ?: 0, onFocusGroup = { group = it }, onEnter = { toPosters = true },
+                    onAll = { browsing = true }, focus = pill)
+                // Inside one category: how many titles, and how to sort them (not on the curated shelves).
+                // Under the pills, on the left, so the remote meets them on its way down; Down from them goes to the posters.
+                // Up goes back to the pill of this category: left to itself, the remote found nothing above on a Fire TV
+                // and fell back onto the posters.
+                if (!showShelves) Row(Modifier.fillMaxWidth().padding(top = 8.dp).onPreviewKeyEvent {
+                    when (it.key) {
+                        Key.DirectionDown -> { if (it.type == KeyEventType.KeyDown) toPosters = true; true }
+                        Key.DirectionUp -> { if (it.type == KeyEventType.KeyDown) scope.launch { pill.focusSoon() }; true }
+                        else -> false
                     }
+                }, verticalAlignment = Alignment.CenterVertically) {
+                    if (sorts.size > 1) SortChips(sorts, sort, { sort = it; prefs.edit().putString(sortKey, it.name).apply() })
                     Spacer(Modifier.weight(1f))
-                    // Sorting only means something inside one category or a search, not on the curated shelves.
-                    if (!showShelves && sorts.size > 1) SortChips(sorts, sort, { sort = it; prefs.edit().putString(sortKey, it.name).apply() })
+                    Text(grid?.let { "${count(it.size)} titres" }.orEmpty(), color = Color.White.copy(alpha = 0.8f), fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 }
-                Spacer(Modifier.weight(1f))
-                Spotlight(focused, details)
-                Spacer(Modifier.height(14.dp))
+                // The spotlight takes the room left and gives way first: on a smaller screen or with bigger text, the
+                // posters keep their height (squeezed to nothing, there was nothing left to select).
+                Box(Modifier.weight(1f).fillMaxWidth().clipToBounds(), contentAlignment = Alignment.BottomStart) { Spotlight(focused, details) }
+                Spacer(Modifier.height(10.dp))
                 Box(Modifier.fillMaxWidth().height(232.dp)) {
                     val list = grid
                     when {
                         showShelves && shelves != null -> ShelfList(shelves!!.list, content, lastKey, restore, toMenu, onFocus = { focused = it }, onOpen = open, onLong = toggle)
                         !showShelves && list != null && list.isEmpty() -> Text(when {
                             searching -> "Aucun titre ne correspond."
-                            group == MY_LIST -> "Ma liste est vide : un appui long sur OK sur une affiche l'y ajoute."
                             else -> "Cette catégorie est vide."
                         },
                             Modifier.padding(top = 24.dp), color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 13.sp)
@@ -300,8 +341,8 @@ fun VodHub(
 private fun Spotlight(t: Tile?, spot: Spot?) {
     Column(Modifier.width(640.dp), verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom)) {
         if (t == null) return@Column
-        Text(cleanTitle(t.name), color = Color.White, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 42.sp, lineHeight = 43.sp,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(cleanTitle(t.name), color = Color.White, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 32.sp, lineHeight = 35.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (t.rating > 0) {
                 Icon(Icons.Star, "Note", Modifier.size(12.dp), tint = Hopla.Accent)
@@ -314,8 +355,8 @@ private fun Spotlight(t: Tile?, spot: Spot?) {
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         // Reserve two lines so the layout doesn't jump while the plot loads.
-        Text(spot?.plot.orEmpty(), Modifier.height(57.dp), color = Color.White.copy(alpha = 0.84f), fontFamily = Hopla.Body, fontSize = 13.5.sp, lineHeight = 19.sp,
-            maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Text(spot?.plot.orEmpty(), Modifier.height(38.dp), color = Color.White.copy(alpha = 0.84f), fontFamily = Hopla.Body, fontSize = 13.5.sp, lineHeight = 19.sp,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -450,5 +491,20 @@ private fun LetterWheel(letters: List<Char>, letter: Char, onLetter: (Char) -> U
         }
         Icon(Icons.Chevron, null, Modifier.size(14.dp), tint = if (focused && i < letters.lastIndex) Hopla.Text else Color.Transparent)
         Text("A-Z", color = Hopla.TextDim, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+    }
+}
+
+/** Filter chips: every option visible at once, one press to pick (the old button cycled through them). */
+@Composable
+fun SortChips(sorts: List<Sort>, sort: Sort, onSort: (Sort) -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Trier", Modifier.padding(end = 4.dp), color = Hopla.TextDim, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+        sorts.forEach { s ->
+            val on = s == sort
+            FocusRow(onClick = { onSort(s) }, shape = CircleShape, idle = if (on) Hopla.AccentSoft else Hopla.Chip, modifier = Modifier.height(26.dp)) { f ->
+                Text(s.label, Modifier.padding(horizontal = 12.dp), color = if (f) Hopla.OnAccent else if (on) Hopla.Accent else Hopla.Text,
+                    fontFamily = Hopla.Body, fontWeight = if (on || f) FontWeight.Bold else FontWeight.Medium, fontSize = 12.sp)
+            }
+        }
     }
 }

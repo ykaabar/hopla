@@ -21,7 +21,8 @@ jobs:
       - name: Test and build
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest assembleDebug
+          # On failure, the focus tests once more with their output (the focus diary), then fail anyway.
+          ./gradlew testDebugUnitTest assembleDebug || { SHOW_TEST_OUTPUT=1 ./gradlew testDebugUnitTest --tests '*TopBarFocusTest*' --rerun-tasks; exit 1; }
 
       # Screens as base64 in the log ("SHOT <name> <part> <data>"), readable where artifacts are not.
       - name: Print screenshots
@@ -40,3 +41,33 @@ jobs:
         with:
           name: hopla-debug
           path: app/build/outputs/apk/debug/*.apk
+
+      # A branch to try on the household's TVs before it is merged: signed with the household key and numbered like the
+      # latest release, so "adb install -r" goes over the installed Hopla and keeps its data (a debug APK is refused:
+      # other key, lower number). The next release has a higher number and updates it as usual.
+      # Pushes only: pull requests from forks get no secrets.
+      - name: Signed test build
+        if: github.event_name == 'push'
+        env:
+          KEYSTORE_B64: ${{ secrets.HOPLA_KEYSTORE_B64 }}
+          HOPLA_KEYSTORE_PASSWORD: ${{ secrets.HOPLA_KEYSTORE_PASSWORD }}
+          HOPLA_KEY_ALIAS: ${{ secrets.HOPLA_KEY_ALIAS }}
+          HOPLA_KEY_PASSWORD: ${{ secrets.HOPLA_KEY_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -n "$KEYSTORE_B64" ] || { echo "no signing key: skipped"; exit 0; }
+          code=$(gh api "repos/${{ github.repository }}/releases/latest" --jq '.assets[].name' | sed -n 's/^hopla-\([0-9]*\)\.apk$/\1/p' | head -1)
+          [ -n "$code" ] || { echo "no release to match: skipped"; exit 0; }
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/hopla.keystore"
+          HOPLA_KEYSTORE="$RUNNER_TEMP/hopla.keystore" ./gradlew assembleRelease -PversionCode="$code" -PversionName="test-${GITHUB_SHA::7}"
+          rm "$RUNNER_TEMP/hopla.keystore"
+          mkdir -p signed && cp app/build/outputs/apk/release/app-release.apk signed/hopla-test.apk
+          echo "hopla-test.apk: versionCode $code, test-${GITHUB_SHA::7}"
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: hopla-test-signed
+          path: signed/hopla-test.apk
+          if-no-files-found: ignore
+          retention-days: 7
