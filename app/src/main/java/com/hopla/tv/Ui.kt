@@ -111,6 +111,7 @@ fun FocusCard(
             }
             .clip(shape)
             .background(tile)
+            .remembered()
             .clickable(interactionSource = source, indication = null) {
                 val size = window.containerSize
                 if (size.width > 0 && size.height > 0) CardOrigin.set(bounds, size.width.toFloat(), size.height.toFloat())

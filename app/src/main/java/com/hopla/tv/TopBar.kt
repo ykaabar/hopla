@@ -30,7 +30,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -55,6 +54,20 @@ class Nav(
     val update: Pair<String, () -> Unit>? = null,
 )
 
+/** What last had the focus in the screen under the top bar, so Down from the bar goes back there. */
+class FocusMemory { var last: FocusRequester? = null }
+
+val LocalFocusMemory = androidx.compose.runtime.staticCompositionLocalOf<FocusMemory?> { null }
+
+/** Put on anything that can take the focus in a screen: when it has it, [FocusMemory] keeps a way back to it. */
+@Composable
+fun Modifier.remembered(): Modifier {
+    val memory = LocalFocusMemory.current ?: return this
+    val me = remember { FocusRequester() }
+    androidx.compose.runtime.DisposableEffect(me) { onDispose { if (memory.last === me) memory.last = null } }
+    return this.focusRequester(me).onFocusChanged { if (it.isFocused) memory.last = me }
+}
+
 /** Room the top bar takes above a screen's content (the bar itself floats over the screen). */
 val BarSpace = 70.dp
 
@@ -70,6 +83,7 @@ fun WithTopBar(nav: Nav, modifier: Modifier = Modifier, scrim: Boolean = false, 
     val body = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val bar = remember { BarState() }
+    val memory = remember { FocusMemory() }
     Box(modifier.fillMaxSize()) {
         Box(
             Modifier.fillMaxSize()
@@ -79,10 +93,20 @@ fun WithTopBar(nav: Nav, modifier: Modifier = Modifier, scrim: Boolean = false, 
                     if (it.type == KeyEventType.KeyUp) { FocusLog.d("content: Back -> bar"); tab.requestFocus() }
                     true
                 }
-                .focusRequester(body).focusRestorer(),
-        ) { ProvideBar(bar, content) }
+                // A plain group: a focus restorer here took over every focus request inside the screen (OK on a
+                // pill landed on the last poster instead of the pill). Down from the bar uses [FocusMemory] instead.
+                .focusRequester(body).focusGroup(),
+        ) { androidx.compose.runtime.CompositionLocalProvider(LocalFocusMemory provides memory) { ProvideBar(bar, content) } }
         LaunchedEffect(bar.focusTab) { if (bar.focusTab > 0) tab.focusSoon() }
-        if (!bar.hidden) TopBar(nav, tab, toContent = { scope.launch { body.focusSoon() } }, scrim = scrim)
+        // Down from the bar: back on what had the focus in the screen, else into the screen from the top.
+        if (!bar.hidden) TopBar(nav, tab, toContent = {
+            scope.launch {
+                val back = memory.last
+                val ok = back != null && runCatching { back.requestFocus() }.getOrDefault(false)
+                FocusLog.d("bar: back to the content " + if (ok) "where it was" else "from the top")
+                if (!ok) body.focusSoon()
+            }
+        }, scrim = scrim)
     }
 }
 

@@ -92,6 +92,7 @@ fun FocusRow(
             .shadow(if (focused) 10.dp else 0.dp, shape)
             .clip(shape)
             .background(if (focused) Hopla.Accent else idle)
+            .remembered()
             .clickable(interactionSource = source, indication = null, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) { content(focused) }

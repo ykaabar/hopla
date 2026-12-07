@@ -144,6 +144,7 @@ fun HomeScreen(
                             else -> false
                         }
                     }
+                    .remembered()
                     .focusable()) {
                     Box(Modifier.align(Alignment.TopEnd).width(420.dp).height(236.dp).clip(RoundedCornerShape(21.dp))) {
                         PlayerSurface(player, full = false, Modifier.fillMaxSize())

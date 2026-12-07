@@ -239,6 +239,7 @@ fun GuideScreen(
                                             else -> false
                                         }
                                     }
+                                    .remembered()
                                     .focusable()
                                     .onSizeChanged { spanMinutes = with(density) { ((it.width - CHANNEL_COL.roundToPx()) / PER_MINUTE.toPx()).toInt() }.coerceAtLeast(60) },
                                 state = list, verticalArrangement = Arrangement.spacedBy(4.dp),
