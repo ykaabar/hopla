@@ -192,6 +192,12 @@ class TopBarFocusTest {
         assertTrue("small screen, big text: Down from a category did not reach a poster: $focused", focused.contains("Film"))
     }
 
+    /** In a category, back up from the posters: the sort buttons, then the pill of that category. */
+    @Test fun filmsCategoryPostersBackUpToThePill() {
+        val focused = focusedAfter(listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionDown, Key.DirectionUp, Key.DirectionUp)) { films() }
+        assertTrue("Up from the sort buttons did not reach the category's pill: $focused", focused.contains("Comédie"))
+    }
+
     @Test fun filmsCategoryThenOkReachesPosters() {
         val focused = focusedAfter(listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionCenter)) { films() }
         println("FOCUS films after Up, Right, OK: $focused")

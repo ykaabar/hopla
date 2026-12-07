@@ -226,8 +226,8 @@ fun GuideScreen(
                                         }
                                         when (it.key) {
                                             Key.DirectionDown -> { if (row < shown.lastIndex) row++; true }
-                                            // Up from the first channel goes on to the top bar.
-                                            Key.DirectionUp -> if (row > 0) { row--; true } else false
+                                            // Up from the first channel goes to the pill of this category.
+                                            Key.DirectionUp -> { if (row > 0) row-- else scope.launch { pill.focusSoon() }; true }
                                             Key.DirectionRight -> { val p = selected; programmes.firstOrNull { n -> p != null && n.start >= p.stop }?.let(::show); true }
                                             Key.DirectionLeft -> {
                                                 val p = selected

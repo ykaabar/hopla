@@ -301,10 +301,14 @@ fun VodHub(
                     onAll = { browsing = true }, focus = pill)
                 // Inside one category: how many titles, and how to sort them (not on the curated shelves).
                 // Under the pills, on the left, so the remote meets them on its way down; Down from them goes to the posters.
+                // Up goes back to the pill of this category: left to itself, the remote found nothing above on a Fire TV
+                // and fell back onto the posters.
                 if (!showShelves) Row(Modifier.fillMaxWidth().padding(top = 8.dp).onPreviewKeyEvent {
-                    if (it.key != Key.DirectionDown) return@onPreviewKeyEvent false
-                    if (it.type == KeyEventType.KeyDown) toPosters = true
-                    true
+                    when (it.key) {
+                        Key.DirectionDown -> { if (it.type == KeyEventType.KeyDown) toPosters = true; true }
+                        Key.DirectionUp -> { if (it.type == KeyEventType.KeyDown) scope.launch { pill.focusSoon() }; true }
+                        else -> false
+                    }
                 }, verticalAlignment = Alignment.CenterVertically) {
                     if (sorts.size > 1) SortChips(sorts, sort, { sort = it; prefs.edit().putString(sortKey, it.name).apply() })
                     Spacer(Modifier.weight(1f))

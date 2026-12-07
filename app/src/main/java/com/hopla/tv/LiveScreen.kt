@@ -387,7 +387,12 @@ fun LiveScreen(
                 }
                 CategoryRow(groups, group, pinned + FAVS, counts?.size ?: 0, onFocusGroup = { group = it }, onEnter = { toCard++ },
                     onAll = { browsing = true }, focus = pill)
-                LazyRow(state = cards, horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
+                // Up from the cards goes to the pill of this category, never left to chance.
+                LazyRow(Modifier.onPreviewKeyEvent {
+                    if (it.key != Key.DirectionUp) return@onPreviewKeyEvent false
+                    if (it.type == KeyEventType.KeyDown) scope.launch { pill.focusSoon() }
+                    true
+                }, state = cards, horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
                     items(shown.size) { i ->
                         val c = shown[i]
                         val playing = c.url == ch.url
