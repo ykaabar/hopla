@@ -128,7 +128,9 @@ fun TopBar(nav: Nav, tab: FocusRequester, toContent: () -> Unit, modifier: Modif
                     idle = if (here) Hopla.AccentSoft else Color.Transparent,
                     // From outside the bar only the current tab can take the focus, so Up from anywhere in the content
                     // lands on it. Once the bar has the focus, every tab is one press away.
-                    modifier = (if (here) Modifier.focusRequester(tab) else Modifier).focusProperties { canFocus = here || inside }.height(31.dp),
+                    modifier = (if (here) Modifier.focusRequester(tab) else Modifier)
+                        .then(if (FocusLog.on && here) Modifier.onFocusChanged { s -> if (s.isFocused) FocusLog.trace("tab ${sec.label} focused") } else Modifier)
+                        .focusProperties { canFocus = here || inside }.height(31.dp),
                 ) { f ->
                     if (sec == Section.SEARCH) Icon(Icons.Search, null, Modifier.padding(start = 12.dp).size(14.dp),
                         tint = if (f) Hopla.OnAccent else if (here) Hopla.Accent else Hopla.Text)

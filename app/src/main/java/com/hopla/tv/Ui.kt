@@ -103,6 +103,7 @@ fun FocusCard(
     Box(
         modifier
             .onGloballyPositioned { bounds = it.boundsInWindow() }
+            .then(if (FocusLog.on) Modifier.onFocusChanged { s -> if (s.isFocused) FocusLog.d("card focused now ${FocusLog.at(bounds, dpScale)}") } else Modifier)
             .graphicsLayer {
                 scaleX = scale; scaleY = scale
                 shadowElevation = lift.toPx(); this.shape = cardShape; clip = false
@@ -192,6 +193,8 @@ object FocusLog {
     val on = BuildConfig.VERSION_NAME.startsWith("test-")
     // Warning level: some Fire TVs leave debug lines out of logcat.
     fun d(msg: String) { if (on) android.util.Log.w("HoplaFocus", msg) }
+    /** Same, with the call stack: who moved the focus there. */
+    fun trace(msg: String) { if (on) android.util.Log.w("HoplaFocus", msg, Throwable("who")) }
     fun at(r: androidx.compose.ui.geometry.Rect, scale: Float) =
         "(${(r.left / scale).toInt()},${(r.top / scale).toInt()} ${(r.width / scale).toInt()}x${(r.height / scale).toInt()} dp)"
 }
