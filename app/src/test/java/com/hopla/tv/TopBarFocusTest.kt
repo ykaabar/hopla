@@ -59,7 +59,11 @@ class TopBarFocusTest {
 
     /** What has the focus after [keys]: its text (merged, so a tab reads as its label), or "no label". */
     @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
-    private fun focusedAfter(keys: List<Key>, content: @Composable () -> Unit): String {
+    private fun focusedAfter(
+        keys: List<Key>,
+        onStep: (Key, String) -> Unit = { _, _ -> },
+        content: @Composable () -> Unit,
+    ): String {
         // The focus diary, printed with the test's output: who moved the focus where.
         FocusLog.on = true
         org.robolectric.shadows.ShadowLog.stream = System.out
@@ -80,7 +84,9 @@ class TopBarFocusTest {
             // Lists are worked out on background threads: give them real time, then a frame.
             Thread.sleep(300)
             rule.mainClock.advanceTimeBy(400)
-            println("TRACE after $k: ${focused()}")
+            val label = focused()
+            println("TRACE after $k: $label")
+            onStep(k, label)
         }
         rule.mainClock.advanceTimeBy(1_000)
         return focused()
@@ -197,8 +203,19 @@ class TopBarFocusTest {
 
     /** In a category, back up from the posters: the sort buttons, then the pill of that category. */
     @Test fun filmsCategoryPostersBackUpToThePill() {
-        val focused = focusedAfter(listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionDown, Key.DirectionUp, Key.DirectionUp)) { films() }
-        assertTrue("Up from the sort buttons did not reach the category's pill: $focused", focused.contains("Comédie"))
+        val keys = listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionDown, Key.DirectionUp, Key.DirectionUp)
+        val trace = mutableListOf<String>()
+        val finalFocus = focusedAfter(keys, onStep = { _, label -> trace += label }) { films() }
+        // Check the whole route, not just its end. Film titles in this fixture start with "Film ".
+        val expected = listOf("À la une", "Comédie", "Film ", "Ajout récent", "Comédie")
+        val route = keys.zip(trace).joinToString(" → ") { (key, label) -> "$key: $label" }
+        expected.forEachIndexed { index, label ->
+            assertTrue(
+                "Step ${index + 1} (${keys[index]}): expected $label; route: $route; settled: $finalFocus",
+                trace.getOrNull(index)?.contains(label) == true,
+            )
+        }
+        assertTrue("Focus did not stay on Comédie; route: $route; settled: $finalFocus", finalFocus.contains("Comédie"))
     }
 
     @Test fun filmsCategoryThenOkReachesPosters() {
