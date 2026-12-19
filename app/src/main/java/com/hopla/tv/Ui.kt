@@ -69,7 +69,8 @@ import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 
 enum class Section(val label: String, val icon: ImageVector) {
-    HOME("Accueil", Icons.Home), LIVE("Direct", Icons.Tv), GUIDE("Guide", Icons.Guide), MOVIES("Films", Icons.Film), SHOWS("Séries", Icons.Series)
+    HOME("Accueil", Icons.Home), LIVE("Télé", Icons.Tv), GUIDE("Guide", Icons.Guide), MOVIES("Films", Icons.Film), SHOWS("Séries", Icons.Series),
+    MY_LIST("Ma liste", Icons.Star), SEARCH("Chercher", Icons.Search)
 }
 
 /** Image cards can't be filled with the accent, so their focus is an accent ring plus the same lift. */
@@ -84,7 +85,10 @@ fun FocusCard(
 ) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
-    LaunchedEffect(focused) { if (focused) onFocus() }
+    // Where the card sits on screen, kept so an opened title can grow out of it (see [CardOrigin]).
+    var bounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    val dpScale = androidx.compose.ui.platform.LocalDensity.current.density
+    LaunchedEffect(focused) { if (focused) { FocusLog.d("focus card ${FocusLog.at(bounds, dpScale)}"); onFocus() } }
     // The card under the remote floats: it rises on a soft spring, casts a shadow, and a sheen of light crosses it
     // once as it arrives. The others stay flat, so the eye finds it without a thick frame.
     val springy = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.62f, stiffness = 420f)
@@ -94,13 +98,12 @@ fun FocusCard(
     LaunchedEffect(focused) {
         if (focused) { sheen.snapTo(-0.6f); sheen.animateTo(1.6f, androidx.compose.animation.core.tween(750)) } else sheen.snapTo(-1f)
     }
-    // Where the card sits on screen, kept so an opened title can grow out of it (see [CardOrigin]).
-    var bounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     val window = androidx.compose.ui.platform.LocalWindowInfo.current
     val cardShape = shape // inside graphicsLayer, "shape" would mean the layer's own
     Box(
         modifier
             .onGloballyPositioned { bounds = it.boundsInWindow() }
+            .then(if (FocusLog.on) Modifier.onFocusChanged { s -> if (s.isFocused) FocusLog.d("card focused now ${FocusLog.at(bounds, dpScale)}") } else Modifier)
             .graphicsLayer {
                 scaleX = scale; scaleY = scale
                 shadowElevation = lift.toPx(); this.shape = cardShape; clip = false
@@ -108,6 +111,7 @@ fun FocusCard(
             }
             .clip(shape)
             .background(tile)
+            .remembered()
             .clickable(interactionSource = source, indication = null) {
                 val size = window.containerSize
                 if (size.width > 0 && size.height > 0) CardOrigin.set(bounds, size.width.toFloat(), size.height.toFloat())
@@ -174,11 +178,27 @@ fun Programme.progress(now: Long) = if (stop > start) ((now - start).toFloat() /
  * arrive too early and be lost; retry for up to a second until the target actually takes focus.
  */
 suspend fun FocusRequester.focusSoon(): Boolean {
-    repeat(20) {
-        if (runCatching { requestFocus(androidx.compose.ui.focus.FocusDirection.Enter) }.getOrDefault(false)) return true
+    repeat(20) { n ->
+        if (runCatching { requestFocus(androidx.compose.ui.focus.FocusDirection.Enter) }.getOrDefault(false)) { FocusLog.d("focusSoon ok after ${n + 1} tries"); return true }
         kotlinx.coroutines.delay(50)
     }
+    FocusLog.d("focusSoon FAILED")
     return false
+}
+
+/**
+ * Focus diary of the test builds (versionName "test-…", see the CI): every key and every focus move, read with
+ * "adb logcat -s HoplaFocus" to see on a real TV where the focus goes. Silent in releases.
+ */
+object FocusLog {
+    /** On in test builds, and in the focus tests. */
+    var on = BuildConfig.VERSION_NAME.startsWith("test-")
+    // Warning level: some Fire TVs leave debug lines out of logcat.
+    fun d(msg: String) { if (on) android.util.Log.w("HoplaFocus", msg) }
+    /** Same, with the call stack: who moved the focus there. */
+    fun trace(msg: String) { if (on) android.util.Log.w("HoplaFocus", msg, Throwable("who")) }
+    fun at(r: androidx.compose.ui.geometry.Rect, scale: Float) =
+        "(${(r.left / scale).toInt()},${(r.top / scale).toInt()} ${(r.width / scale).toInt()}x${(r.height / scale).toInt()} dp)"
 }
 
 /** Long press on OK (or the Menu key) calls [onFavorite]; the release must not also click the row. */
@@ -288,7 +308,7 @@ fun PosterCard(
             Img(image, Modifier.fillMaxSize(), fallback = title)
             if (progress > 0f) Progress(progress, Modifier.align(Alignment.BottomCenter).padding(8.dp).fillMaxWidth())
         }
-        if (showTitle) Text(title, color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
+        if (showTitle) Text(title, color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -304,13 +324,13 @@ fun ChannelCard(number: Int, channel: Channel, onClick: () -> Unit, modifier: Mo
             Text("$number", Modifier.padding(6.dp).clip(CircleShape).background(Hopla.Ground.copy(alpha = 0.6f)).padding(horizontal = 7.dp, vertical = 2.dp),
                 color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         }
-        Text(channel.name, color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
+        Text(channel.name, color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (now.isNotBlank()) Text(now, color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (now.isNotBlank()) Text(now, color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
-/** Wide card (16:9) used for "Reprendre" and episodes. */
+/** Wide card (16:9) used for "Continuer à regarder" and episodes. */
 @Composable
 fun WideCard(title: String, subtitle: String, image: String, progress: Float, onClick: () -> Unit, modifier: Modifier = Modifier, focus: Modifier = Modifier) {
     Column(modifier.width(195.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -318,8 +338,8 @@ fun WideCard(title: String, subtitle: String, image: String, progress: Float, on
             Img(image, Modifier.fillMaxSize())
             if (progress > 0f) Progress(progress, Modifier.align(Alignment.BottomCenter).padding(8.dp).fillMaxWidth())
         }
-        Text(title, color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (subtitle.isNotBlank()) Text(subtitle, color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (subtitle.isNotBlank()) Text(subtitle, color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

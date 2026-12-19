@@ -5,6 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.padding
@@ -71,47 +75,123 @@ class ScreenshotTest {
             Programme(now + hour / 2, now + 2 * hour, "Soirée spéciale", ""),
         )
     })
-    private val nav get() = Nav(Section.HOME, listOf(Section.HOME, Section.LIVE, Section.MOVIES, Section.SHOWS), go = {}, settings = {},
+    private fun navAt(current: Section = Section.HOME) = Nav(current, Section.entries.toList(), go = {}, settings = {},
         account = Account(now + 5 * 86_400_000L, 2, false))
+    private val nav get() = navAt()
 
-    @OptIn(ExperimentalTestApi::class)
-    private fun shot(name: String, keys: List<Key> = emptyList(), content: @Composable () -> Unit) {
+    @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+    private fun shot(name: String, keys: List<Key> = emptyList(), idleFirst: Boolean = false, content: @Composable () -> Unit) {
         rule.mainClock.autoAdvance = false
-        rule.setContent { Box(Modifier.fillMaxSize().background(Hopla.Ground)) { content() } }
+        rule.setContent {
+            // Remote-control input mode, as on a TV: in touch mode nothing shows the focus.
+            val modes = LocalInputModeManager.current
+            SideEffect { modes.requestInputMode(InputMode.Keyboard) }
+            Box(Modifier.fillMaxSize().background(Hopla.Ground)) { content() }
+        }
         rule.mainClock.advanceTimeBy(1_500)
-        // The side menu ignores focus in a screen's first 800 ms (Android clock, which the Compose clock does not move).
+        // Screens that time themselves (the Télé bandeau) read the Android clock, which the Compose clock does not move.
         ShadowSystemClock.advanceBy(Duration.ofSeconds(2))
+        if (idleFirst) {
+            // Nobody touches the remote for a while: the Télé bandeau fades.
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(6))
+            rule.mainClock.advanceTimeBy(1_500)
+        }
         keys.forEach { k ->
             rule.onRoot().performKeyInput { pressKey(k) }
             rule.mainClock.advanceTimeBy(600)
         }
         rule.mainClock.advanceTimeBy(1_000)
+        // Lists are worked out on background threads: give them a moment of real time, then a frame to show up.
+        Thread.sleep(400)
+        rule.mainClock.advanceTimeBy(500)
         File("build/shots").mkdirs()
         rule.onRoot().captureRoboImage("build/shots/$name.png")
     }
 
     private fun player() = ExoPlayer.Builder(context).build()
 
-    @Test fun home() = shot("01-accueil") {
+    @Composable private fun homeScreen() {
         val v = catalog.visible(GroupFilter())
-        HomeScreen(player(), v, History(prefs), v.live.withIndex().associate { it.value to it.index + 1 }, epg, now, PreviewSound.OFF, nav,
-            onChannel = {}, onPlay = {}, onMovie = {}, onShow = {})
+        WithTopBar(nav) {
+            HomeScreen(player(), v, History(prefs), v.live.withIndex().associate { it.value to it.index + 1 }, epg, now, PreviewSound.OFF, prefs,
+                onChannel = {}, onPlay = {}, onMovie = {}, onShow = {})
+        }
     }
 
-    @Test fun homeMenu() = shot("02-accueil-menu", listOf(Key.DirectionLeft)) {
-        val v = catalog.visible(GroupFilter())
-        HomeScreen(player(), v, History(prefs), v.live.withIndex().associate { it.value to it.index + 1 }, epg, now, PreviewSound.OFF, nav,
-            onChannel = {}, onPlay = {}, onMovie = {}, onShow = {})
+    @Test fun home() = shot("01-accueil") { homeScreen() }
+
+    /** Up from the first row: the top bar, on the current tab. */
+    @Test fun homeBar() = shot("02-accueil-barre", listOf(Key.DirectionUp)) { homeScreen() }
+
+    /** Télé as it opens: the channel full screen, the bandeau over it (bar, what is on, pills, channel cards). */
+    @Test fun live() = shot("03-tele-bandeau") {
+        WithTopBar(navAt(Section.LIVE)) {
+            LiveScreen(player(), catalog.visible(GroupFilter()).live, prefs, History(prefs), epg, now, null)
+        }
     }
 
-    @Test fun live() = shot("03-direct", listOf(Key.DirectionCenter)) {
-        LiveScreen(player(), catalog.visible(GroupFilter()).live, prefs, History(prefs), epg, now, PreviewSound.OFF, null, nav)
+    /** Back with the bandeau hidden: the bandeau comes back, the focus on the top bar. */
+    @Test fun liveBack() = shot("03b-tele-retour", listOf(Key.Back), idleFirst = true) {
+        WithTopBar(navAt(Section.LIVE)) {
+            LiveScreen(player(), catalog.visible(GroupFilter()).live, prefs, History(prefs), epg, now, null)
+        }
     }
 
     @Test fun films() = shot("04-films") {
         val tiles = movies.map { Tile("m:${it.id}", it.name, it.group, it.poster, it.added, it.rating.toDouble(), it.year) }
-        VodHub(tiles, tiles.take(2).map { it.copy(progress = 0.4f) }, prefs, History(prefs), "gm:", "sortMovies", "Rechercher un film",
-            spotOf = { Spot("", "Un voyage à travers l'Alsace, de Strasbourg à Mulhouse.", "Comédie", "1 h 52") }, nav = nav) {}
+        WithTopBar(navAt(Section.MOVIES)) {
+            VodHub(tiles, tiles.take(2).map { it.copy(progress = 0.4f) }, prefs, History(prefs), "gm:", "sortMovies", "Rechercher un film",
+                spotOf = { Spot("", "Un voyage à travers l'Alsace, de Strasbourg à Mulhouse.", "Comédie", "1 h 52") }) {}
+        }
+    }
+
+    /** Up from the posters: the category pills, then "Toutes (N)" at the end of the row. */
+    @Test fun filmsPills() = shot("04b-films-pastilles", listOf(Key.DirectionUp, Key.DirectionRight)) {
+        val tiles = movies.map { Tile("m:${it.id}", it.name, it.group, it.poster, it.added, it.rating.toDouble(), it.year) }
+        WithTopBar(navAt(Section.MOVIES)) {
+            VodHub(tiles, emptyList(), prefs, History(prefs), "gm:", "sortMovies", "Rechercher un film",
+                spotOf = { Spot("", "Un voyage à travers l'Alsace, de Strasbourg à Mulhouse.", "Comédie", "1 h 52") }) {}
+        }
+    }
+
+    /** A 720p TV with the system's large text, after picking a category and pressing Down: the posters must be there. */
+    @Config(qualifiers = "w853dp-h480dp-land-hdpi")
+    @Test fun filmsSmallScreenBigText() = shot("04d-films-petit-ecran", listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionDown)) {
+        val tiles = movies.map { Tile("m:${it.id}", it.name, it.group, it.poster, it.added, it.rating.toDouble(), it.year) }
+        val d = androidx.compose.ui.platform.LocalDensity.current
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, 1.3f)) {
+            WithTopBar(navAt(Section.MOVIES)) {
+                VodHub(tiles, emptyList(), prefs, History(prefs), "gm:", "sortMovies", "Rechercher un film",
+                    spotOf = { Spot("", "Un voyage à travers l'Alsace, de Strasbourg à Mulhouse, et retour par les Vosges.", "Comédie", "1 h 52") }) {}
+            }
+        }
+    }
+
+    @Test fun allCategories() = shot("04c-toutes-categories", listOf(Key.DirectionRight)) {
+        val groups = listOf("Comédie" to 1204, "Drame" to 3027, "Policier" to 1117, "Action" to 2310, "Animation" to 742, "Aventure" to 915,
+            "Documentaire" to 388, "Films de Noël" to 164, "Science-fiction" to 672, "Thriller" to 1498, "VOSTFR" to 2051, "Western" to 203, "Enfants" to 486)
+        WithTopBar(navAt(Section.MOVIES)) {
+            AllCategories("Catégories de films", "films", "Retour aux films", groups, setOf("Comédie", "Enfants"), null, onOpen = {}, onPin = {}, onBack = {})
+        }
+    }
+
+    @Test fun myList() = shot("17-ma-liste") {
+        val h = History(prefs)
+        listOf("m:0", "m:3", "s:1", "c:${channels[8].url}", "c:${channels[0].url}").forEach { h.toggleFavorite(it) }
+        WithTopBar(navAt(Section.MY_LIST)) {
+            MyListScreen(catalog.visible(GroupFilter()), h, channels.withIndex().associate { it.value to it.index + 1 }, epg, now, {}, {}, {})
+        }
+    }
+
+    @Test fun search() = shot("18-chercher") {
+        WithTopBar(navAt(Section.SEARCH)) {
+            SearchPage(catalog.visible(GroupFilter()), channels.withIndex().associate { it.value to it.index + 1 }, {}, {}, {})
+        }
+    }
+
+    @Test fun reglages() = shot("19-reglages") {
+        SettingsPage(Nav(Section.HOME, Section.entries.toList(), go = {}, settings = {}, account = Account(now + 40 * 86_400_000L, 2, false),
+            update = "Mettre à jour Hopla (v0.9)" to {}), onConnection = {}, onBack = {})
     }
 
     @Test fun movie() = shot("05-film") {
@@ -151,17 +231,24 @@ class ScreenshotTest {
     })
 
     @Test fun guide() = shot("12-guide") {
-        GuideScreen(player(), catalog.visible(GroupFilter()).live, channels.withIndex().associate { it.value to it.index + 1 }, History(prefs), evening, now,
-            PreviewSound.OFF, nav) {}
+        WithTopBar(navAt(Section.GUIDE)) {
+            GuideScreen(player(), catalog.visible(GroupFilter()).live, channels.withIndex().associate { it.value to it.index + 1 }, History(prefs), evening, now,
+                PreviewSound.OFF) {}
+        }
     }
 
     @Test fun guideAhead() = shot("13-guide-plus-tard", listOf(Key.DirectionDown, Key.DirectionRight, Key.DirectionRight, Key.DirectionRight)) {
-        GuideScreen(player(), catalog.visible(GroupFilter()).live, channels.withIndex().associate { it.value to it.index + 1 }, History(prefs), evening, now,
-            PreviewSound.OFF, nav) {}
+        WithTopBar(navAt(Section.GUIDE)) {
+            GuideScreen(player(), catalog.visible(GroupFilter()).live, channels.withIndex().associate { it.value to it.index + 1 }, History(prefs), evening, now,
+                PreviewSound.OFF) {}
+        }
     }
 
-    @Test fun liveFull() = shot("14-plein-ecran") {
-        LiveScreen(player(), catalog.visible(GroupFilter()).live, prefs, History(prefs), epg, now, PreviewSound.OFF, channels[2], nav)
+    /** The bandeau has faded; Down changes channel (the cards above and below name the neighbours). */
+    @Test fun liveFull() = shot("14-plein-ecran", listOf(Key.DirectionDown), idleFirst = true) {
+        WithTopBar(navAt(Section.LIVE)) {
+            LiveScreen(player(), catalog.visible(GroupFilter()).live, prefs, History(prefs), epg, now, channels[2])
+        }
     }
 
     @Test fun screensaver() = shot("15-veille") {

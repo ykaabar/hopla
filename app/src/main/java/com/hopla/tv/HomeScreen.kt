@@ -30,6 +30,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.border
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.launch
@@ -58,38 +60,53 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 
 /**
- * Home: the last channel keeps playing (muted) in the hero, then what to pick up, your channels,
- * and what's new in films and series. Rows only appear when they have something in them.
+ * Home: the last channel keeps playing (muted) in the hero, with Regarder and Favori as buttons; then at most four
+ * rows: what to carry on watching, the household's channels, what came with the last update, and Ma liste. The rest
+ * lives in Films and Séries. Rows only appear when they have something in them.
  */
 @Composable
 fun HomeScreen(
     player: ExoPlayer, catalog: Catalog, history: History, numbers: Map<Channel, Int>, epg: Epg, now: Long,
-    previewSound: PreviewSound, nav: Nav,
+    previewSound: PreviewSound, prefs: android.content.SharedPreferences,
     onChannel: (Channel) -> Unit, onPlay: (Playable) -> Unit, onMovie: (Movie) -> Unit, onShow: (Show) -> Unit,
 ) {
     val byUrl = remember(catalog) { catalog.live.associateBy { it.url } }
     val recent = remember(catalog) { history.recentChannels().mapNotNull { byUrl[it] } }
-    val hero = recent.firstOrNull { !isSeparator(it.name) } ?: catalog.live.firstOrNull { !isSeparator(it.name) } ?: catalog.live.first()
-    val channels = recent.ifEmpty { catalog.live.take(12) }
-    val favorites = remember(catalog) { history.favorites() }
-    val favChannels = remember(catalog) { favorites.filter { it.startsWith("c:") }.mapNotNull { byUrl[it.removePrefix("c:")] } }
-    val moviesById = remember(catalog) { catalog.movies.associateBy { it.id } }
-    val showsById = remember(catalog) { catalog.shows.associateBy { it.id } }
-    // "Ma liste" mixes films and series in the order they were added.
-    val myList: List<Any> = remember(catalog) {
-        favorites.mapNotNull { k -> if (k.startsWith("m:")) moviesById[k.removePrefix("m:")] else if (k.startsWith("s:")) showsById[k.removePrefix("s:")] else null }
+    // The channel chosen with "À l'accueil" in Télé, else the last one watched, else the first.
+    val hero = remember(catalog) { history.homeChannel?.let { byUrl[it] } }
+        ?: recent.firstOrNull { !isSeparator(it.name) } ?: catalog.live.firstOrNull { !isSeparator(it.name) } ?: catalog.live.first()
+    var favorites by remember(catalog) { mutableStateOf(history.favorites()) }
+    // "Mes chaînes": the favourites first, then the ones watched lately; a new household sees the first channels.
+    val channels = remember(catalog, favorites) {
+        val favs = favorites.filter { it.startsWith("c:") }.mapNotNull { byUrl[it.removePrefix("c:")] }
+        (favs + recent).distinct().ifEmpty { catalog.live.filter { !isSeparator(it.name) }.take(12) }
     }
+    val heroFav = "c:${hero.url}" in favorites
     val heroProg = epg.now(hero, now)
-    // "Reprendre" keeps its own copy of each title: one from a hidden category must not show up here.
+    // "Continuer à regarder" keeps its own copy of each title: one from a hidden category must not show up here.
     val resume = remember(catalog) { history.resume().filter { it.url !in catalog.hidden && "s:${it.showId}" !in catalog.hidden } }
-    // Sorting 10 000 films in the middle of drawing dropped frames: done off the main thread.
-    val movies by produceState(emptyList<Movie>(), catalog) { value = withContext(Dispatchers.Default) { catalog.movies.sortedByDescending { it.added }.take(15) } }
-    val shows by produceState(emptyList<Show>(), catalog) { value = withContext(Dispatchers.Default) { catalog.shows.sortedByDescending { it.added }.take(15) } }
+    // Looking titles up and sorting 161 000 films in the middle of drawing dropped frames: done off the main thread.
+    // Ma liste mixes films and series, newest first.
+    val myList by produceState(emptyList<Any>(), catalog, favorites) {
+        value = withContext(Dispatchers.Default) {
+            val movies = catalog.movies.associateBy { it.id }
+            val shows = catalog.shows.associateBy { it.id }
+            favorites.reversed().mapNotNull { k -> if (k.startsWith("m:")) movies[k.removePrefix("m:")] else if (k.startsWith("s:")) shows[k.removePrefix("s:")] else null }
+        }
+    }
+    // What came with the last update of the playlist (see noteBatch), else simply the newest titles.
+    val fresh by produceState<Pair<String, List<Any>>>("" to emptyList(), catalog) {
+        value = withContext(Dispatchers.Default) {
+            val sinceM = newSince(prefs, "gm:")
+            val sinceS = newSince(prefs, "gs:")
+            val known = sinceM != Long.MAX_VALUE || sinceS != Long.MAX_VALUE
+            val movies = catalog.movies.filter { !known || it.added > sinceM }.sortedByDescending { it.added }.take(15)
+            val shows = catalog.shows.filter { !known || it.added > sinceS }.sortedByDescending { it.added }.take(10)
+            val both: List<Any> = (movies.map { it.added to it } + shows.map { it.added to it }).sortedByDescending { it.first }.map { it.second }
+            (if (known && both.isNotEmpty()) "Arrivés avec la dernière mise à jour" else "Ajoutés récemment") to both
+        }
+    }
     val first = remember { FocusRequester() }
-    val results = remember { FocusRequester() }
-    val handle = remember { FocusRequester() }
-    var query by remember { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
 
     LaunchedEffect(hero, previewSound) {
@@ -103,85 +120,94 @@ fun HomeScreen(
     }
     LaunchedEffect(Unit) { first.focusSoon() }
 
-    Row(Modifier.fillMaxSize().padding(18.dp)) {
-        // Home has no categories: its menu is the section switch and a search across everything.
-        SideMenu(nav, query, { query = it }, "Rechercher partout", emptyList(), null, {}, handle,
-            toContent = { scope.launch { if (isSearching(query)) results.focusSoon() else first.focusSoon() } })
-        Spacer(Modifier.width(18.dp))
-        Box(Modifier.weight(1f).fillMaxHeight()) { if (isSearching(query)) SearchResults(catalog, numbers, query, results, onChannel, onMovie, onShow) else Pivot(0f, 30.dp) { LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(bottom = 300.dp)) {
+    // The top bar (drawn by [WithTopBar]) floats above: the rows start under it.
+    Box(Modifier.fillMaxSize().padding(start = 36.dp, top = BarSpace)) { Pivot(0f, 30.dp) { LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(top = 6.dp, end = 36.dp, bottom = 300.dp)) {
             item {
-                // The whole hero takes the focus (OK = Regarder): when only its button did, the list scrolled that
-                // button to the top of the screen and pushed the live picture out of view.
+                // The whole hero is one focus target, so the list never scrolls a button to the top and pushes the
+                // live picture out of view. Its two buttons are drawn; Left/Right move between them, OK presses.
                 var heroFocused by remember { mutableStateOf(false) }
-                // The channel's colour lights the hero from behind its picture.
-                Box(Modifier.fillMaxWidth().height(244.dp).glow(rememberMood(hero.logo), 0.7f, 0.5f, radius = 0.7f, strength = 0.35f).focusRequester(first)
+                var button by remember { mutableIntStateOf(0) }
+                Box(Modifier.fillMaxWidth().height(236.dp).glow(rememberMood(hero.logo), 0.7f, 0.5f, radius = 0.7f, strength = 0.35f).focusRequester(first)
                     .onFocusChanged { heroFocused = it.isFocused }
                     .onKeyEvent {
                         val ok = it.key == Key.DirectionCenter || it.key == Key.Enter || it.key == Key.NumPadEnter
-                        if (ok && it.type == KeyEventType.KeyUp) { onChannel(hero); true } else ok
+                        when {
+                            ok && it.type == KeyEventType.KeyUp -> {
+                                if (button == 0) onChannel(hero)
+                                else { toggleMyList(context, history, "c:${hero.url}", hero.name); favorites = history.favorites() }
+                                true
+                            }
+                            ok -> true
+                            it.type != KeyEventType.KeyDown -> false
+                            it.key == Key.DirectionRight && button == 0 -> { button = 1; true }
+                            it.key == Key.DirectionLeft && button == 1 -> { button = 0; true }
+                            else -> false
+                        }
                     }
+                    .remembered()
                     .focusable()) {
-                    // 16:9 and a little lower than before, so the second shelf shows on the first screen.
-                    Box(Modifier.align(Alignment.TopEnd).width(430.dp).height(242.dp).clip(RoundedCornerShape(21.dp))) {
+                    Box(Modifier.align(Alignment.TopEnd).width(420.dp).height(236.dp).clip(RoundedCornerShape(21.dp))) {
                         PlayerSurface(player, full = false, Modifier.fillMaxSize())
                         BufferingRing(player, Modifier.align(Alignment.Center), hero.logo)
                         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Hopla.Ground, 0.4f to Hopla.Ground.copy(alpha = 0.35f), 0.7f to Color.Transparent)))
                     }
-                    Column(Modifier.align(Alignment.CenterStart).width(380.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.align(Alignment.CenterStart).width(400.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             Box(Modifier.size(7.dp).clip(CircleShape).background(Hopla.Live))
-                            Text("En direct · Canal ${numbers[hero] ?: ""}", color = Hopla.TextDim, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                            Text("En direct sur la ${numbers[hero] ?: ""}", color = Hopla.TextDim, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         }
                         Text(hero.name, color = Hopla.Text, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 38.sp, lineHeight = 40.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (heroProg != null) {
-                            Text("${heroProg.title}  ·  jusqu'à ${hhmm(heroProg.stop)}", color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Progress(heroProg.progress(now), Modifier.width(220.dp))
-                        } else if (hero.group.isNotBlank()) Text(groupLabel(hero.group), color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 13.sp)
-                        Row(Modifier.padding(top = 8.dp).height(40.dp).clip(CircleShape).background(if (heroFocused) Hopla.Accent else Hopla.AccentSoft)
-                            .padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Play, null, Modifier.size(15.dp), tint = if (heroFocused) Hopla.OnAccent else Hopla.Accent)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Regarder", color = if (heroFocused) Hopla.OnAccent else Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text("${heroProg.title}, jusqu'à ${hhmm(heroProg.stop)}", color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Progress(heroProg.progress(now), Modifier.width(200.dp))
+                        } else if (hero.group.isNotBlank()) Text(groupLabel(hero.group), color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 14.sp)
+                        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                            HeroButton(Icons.Play, "Regarder", heroFocused && button == 0, primary = true, engaged = false)
+                            HeroButton(Icons.Star, "Favori", heroFocused && button == 1, primary = false, engaged = heroFav)
                         }
                     }
                 }
             }
             if (resume.isNotEmpty()) item {
-                Shelf("Reprendre") {
+                Shelf("Continuer à regarder") {
                     items(resume) { p -> WideCard(p.title, p.subtitle, p.image, history.progress(p.url), onClick = { onPlay(p) }) }
                 }
             }
-            if (myList.isNotEmpty()) item {
-                Shelf("Ma liste") {
-                    items(myList) { item ->
-                        when (item) {
-                            is Movie -> PosterCard(item.title, item.poster, onClick = { onMovie(item) }, progress = history.progress(item.url),
-                                modifier = favoriteKeys { toggleMyList(context, history, "m:${item.id}", item.title) })
-                            is Show -> PosterCard(item.title, item.cover, onClick = { onShow(item) },
-                                modifier = favoriteKeys { toggleMyList(context, history, "s:${item.id}", item.title) })
-                        }
-                    }
-                }
-            }
-            if (favChannels.isNotEmpty()) item {
-                Shelf("Ma liste · chaînes") { items(favChannels) { ch -> ChannelCard(numbers[ch] ?: 0, ch, onClick = { onChannel(ch) }, now = epg.now(ch, now)?.title.orEmpty(),
-                    modifier = favoriteKeys { toggleMyList(context, history, "c:${ch.url}", ch.name) }) } }
-            }
             item {
-                Shelf(if (recent.isEmpty()) "Chaînes" else "Vos chaînes") {
-                    items(channels) { ch -> ChannelCard(numbers[ch] ?: 0, ch, onClick = { onChannel(ch) }, now = epg.now(ch, now)?.title.orEmpty(),
-                        modifier = favoriteKeys { toggleMyList(context, history, "c:${ch.url}", ch.name) }) }
+                Shelf("Mes chaînes") {
+                    items(channels) { ch -> ChannelCard(numbers[ch] ?: 0, ch, onClick = { onChannel(ch) }, now = epg.now(ch, now)?.title.orEmpty()) }
                 }
             }
-            if (movies.isNotEmpty()) item {
-                Shelf("Films ajoutés récemment") { items(movies) { m -> PosterCard(m.title, m.poster, onClick = { onMovie(m) }, progress = history.progress(m.url),
-                    modifier = favoriteKeys { toggleMyList(context, history, "m:${m.id}", m.title) }) } }
+            if (fresh.second.isNotEmpty()) item {
+                Shelf(fresh.first) { items(fresh.second) { t -> Title(t, history, onMovie, onShow) } }
             }
-            if (shows.isNotEmpty()) item {
-                Shelf("Séries") { items(shows) { s -> PosterCard(s.title, s.cover, onClick = { onShow(s) },
-                    modifier = favoriteKeys { toggleMyList(context, history, "s:${s.id}", s.title) }) } }
+            if (myList.isNotEmpty()) item {
+                Shelf("Ma liste") { items(myList) { t -> Title(t, history, onMovie, onShow) } }
             }
         } } }
+}
+
+/** A film or series poster in a home row. */
+@Composable
+private fun Title(t: Any, history: History, onMovie: (Movie) -> Unit, onShow: (Show) -> Unit) {
+    when (t) {
+        is Movie -> PosterCard(t.title, t.poster, onClick = { onMovie(t) }, progress = history.progress(t.url))
+        is Show -> PosterCard(t.title, t.cover, onClick = { onShow(t) })
+    }
+}
+
+/** One of the hero's buttons, drawn by the hero (which holds the focus): white when the remote is on it. */
+@Composable
+private fun HeroButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, primary: Boolean, engaged: Boolean) {
+    val fill = when { on -> Color.White; primary -> Hopla.Accent; engaged -> Hopla.AccentSoft; else -> Color.White.copy(alpha = 0.14f) }
+    val ink = when { on || primary -> Color(0xFF15120A); engaged -> Hopla.Accent; else -> Color.White }
+    Row(
+        Modifier.height(40.dp).then(if (on) Modifier.border(3.dp, Hopla.Accent, CircleShape) else Modifier).clip(CircleShape).background(fill)
+            .padding(start = 16.dp, end = 20.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(icon, null, Modifier.size(15.dp), tint = ink)
+        Text(label, color = ink, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 14.sp)
     }
 }
 

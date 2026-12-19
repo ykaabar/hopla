@@ -147,9 +147,7 @@ fun MovieDetail(
 fun ShowDetail(show: Show, source: Source, history: History, onPlay: (List<Playable>, Int) -> Unit) {
     val info by produceState<ShowInfo?>(null, show) { value = withContext(Dispatchers.IO) { runCatching { source.showInfo(show.id) }.getOrNull() } }
     val episodes = info?.episodes.orEmpty()
-    val queue = remember(episodes) {
-        episodes.map { Playable(it.url, show.title, "S${it.season} É${it.number}" + (if (it.title.isNotBlank()) " · ${it.title}" else ""), it.image.ifEmpty { show.cover }, show.id) }
-    }
+    val queue = remember(episodes) { episodeQueue(show, episodes) }
     val seasons = remember(episodes) { episodes.map { it.season }.distinct() }
     // Where to pick up: the last episode left in progress, else the first one.
     val resumeAt = remember(queue) { history.resume().firstOrNull { it.showId == show.id }?.let { r -> queue.indexOfFirst { it.url == r.url } }?.takeIf { it >= 0 } ?: 0 }
@@ -201,6 +199,10 @@ fun ShowDetail(show: Show, source: Source, history: History, onPlay: (List<Playa
         }
     }
 }
+
+/** Every episode of [show] as the player's queue, in order (so the next one is proposed at the end of each). */
+fun episodeQueue(show: Show, episodes: List<Episode>): List<Playable> =
+    episodes.map { Playable(it.url, show.title, "S${it.season} É${it.number}" + (if (it.title.isNotBlank()) " · ${it.title}" else ""), it.image.ifEmpty { show.cover }, show.id) }
 
 /** "Ma liste" toggle for a film ("m:id") or a series ("s:id"). */
 @Composable
@@ -284,7 +286,14 @@ fun VodPlayer(player: ExoPlayer, prefs: SharedPreferences, history: History, que
             delay(500)
         }
     }
-    LaunchedEffect(overlayKey) { overlay = true; delay(4_000); if (player.isPlaying) overlay = false }
+    // The time bar goes after 4 s. It used to stay for good when the stream was still loading at that moment; now it
+    // only waits while the household has paused.
+    LaunchedEffect(overlayKey) {
+        overlay = true
+        delay(4_000)
+        while (!player.playWhenReady) delay(500)
+        overlay = false
+    }
     LaunchedEffect(sheet, strip) {
         if (strip) { stripState.scrollToItem(i); stripFocus.focusSoon() } else if (!sheet) focus.focusSoon()
     }

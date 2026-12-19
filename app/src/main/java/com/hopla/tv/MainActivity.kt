@@ -16,6 +16,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -90,6 +91,7 @@ class MainActivity : ComponentActivity() {
         applyLanguagePrefs(player, prefs)
         // Compose paints the whole background itself; the window's own fill would be one more full-screen layer per frame.
         window.setBackgroundDrawable(null)
+        FocusLog.d("Hopla ${BuildConfig.VERSION_NAME} started")
         setContent { App(player, prefs) }
     }
 
@@ -125,6 +127,8 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
     // Hidden categories (adult ones by default) and the manager that changes them, behind the parental code.
     var filter by remember { mutableStateOf(GroupFilter.load(prefs)) }
     var managing by remember { mutableStateOf(false) }
+    // Réglages, the page behind the gear of the top bar.
+    var reglages by remember { mutableStateOf(false) }
     // The connection form only shows when there is no saved playlist or the household asks for it. With a saved
     // one, a load that fails (server down, panel busy) shows the problem and "Réessayer", never an empty form.
     var form by remember { mutableStateOf(link.isBlank()) }
@@ -199,7 +203,7 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
     var update by remember { mutableStateOf<Update?>(null) }
     LaunchedEffect(Unit) {
         update = withContext(Dispatchers.IO) { runCatching { checkUpdate(context) }.getOrNull() }
-        update?.let { Toast.makeText(context, "Nouvelle version de Hopla (${it.name}) : menu hopla. › Mettre à jour", Toast.LENGTH_LONG).show() }
+        update?.let { Toast.makeText(context, "Nouvelle version de Hopla (${it.name}) : Réglages › Mettre à jour", Toast.LENGTH_LONG).show() }
     }
 
     val full = catalog
@@ -239,14 +243,15 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
     val numbers = remember(cat) { HashMap<Channel, Int>().apply { cat.live.forEachIndexed { i, ch -> putIfAbsent(ch, i + 1) } } }
     val sections = remember(cat) {
         listOfNotNull(Section.HOME, Section.LIVE, Section.GUIDE.takeIf { cat.guide.isNotBlank() },
-            Section.MOVIES.takeIf { cat.movies.isNotEmpty() }, Section.SHOWS.takeIf { cat.shows.isNotEmpty() })
+            Section.MOVIES.takeIf { cat.movies.isNotEmpty() }, Section.SHOWS.takeIf { cat.shows.isNotEmpty() }, Section.MY_LIST, Section.SEARCH)
     }
     // The guide is big and slow to fetch: it arrives in the background and the screens fill in when it does.
     LaunchedEffect(cat.guide) {
         val wanted = cat.live.map { it.epgId }.filter { it.isNotEmpty() }.toSet()
         epg = withContext(Dispatchers.IO) { runCatching { src.guide(cat.guide, wanted, System.currentTimeMillis()) }.onFailure { android.util.Log.w("Hopla", "guide", it) }.getOrDefault(Epg.EMPTY) }
     }
-    val nav = Nav(section, sections, go = { liveStart = null; section = it }, settings = { player.stop(); settings = true }, refresh = { load(userAction = false, refresh = true) },
+    val nav = Nav(section, sections, go = { liveStart = null; section = it }, settings = { player.stop(); reglages = true },
+        refresh = { reglages = false; load(userAction = false, refresh = true) },
         categories = { player.stop(); managing = true },
         account = account,
         update = update?.let { u ->
@@ -260,7 +265,12 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
         })
     // Films and series pages show no video, so the live preview must not keep streaming behind them.
     LaunchedEffect(section, movie, show) {
-        if (section == Section.MOVIES || section == Section.SHOWS || movie != null || show != null) player.stop()
+        if (section == Section.MOVIES || section == Section.SHOWS || section == Section.MY_LIST || section == Section.SEARCH || movie != null || show != null) player.stop()
+    }
+    if (reglages) {
+        BackHandler { reglages = false }
+        SettingsPage(nav, onConnection = { settings = true }, onBack = { reglages = false })
+        return
     }
     // Back on the home screen quits only when pressed twice: one press too many used to close Hopla by surprise.
     BackHandler(enabled = playing == null && movie == null && show == null && section == Section.HOME) {
@@ -356,6 +366,7 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
         // The release of the key that woke the screensaver must not also click what is under it.
         if (swallowUp[0]) { if (it.type == KeyEventType.KeyUp) swallowUp[0] = false; return@onPreviewKeyEvent true }
         lastInput[0] = android.os.SystemClock.uptimeMillis()
+        if (it.type == KeyEventType.KeyDown) FocusLog.d("key ${it.key} repeat=${it.nativeKeyEvent.repeatCount} section=$section")
         if (!idle) return@onPreviewKeyEvent false
         if (it.type == KeyEventType.KeyDown) {
             val ok = it.key == Key.DirectionCenter || it.key == Key.Enter || it.key == Key.NumPadEnter
@@ -366,7 +377,9 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
         true
     }) {
     @OptIn(ExperimentalComposeUiApi::class)
-    Box(Modifier.fillMaxSize().focusRequester(contentFocus).focusRestorer()) {
+    // A plain focus group, not a focus restorer: nested in the top bar's own restorer, it sent the focus meant for a
+    // poster back to the current tab (seen on a Fire TV 4K Plus: nothing below the category pills could be reached).
+    Box(Modifier.fillMaxSize().focusRequester(contentFocus).focusGroup()) {
         val p = playing
         when {
             p != null -> VodPlayer(player, prefs, history, p.first, p.second, p.third) { playing = null }
@@ -394,39 +407,58 @@ fun App(player: ExoPlayer, prefs: SharedPreferences) {
                     is Movie -> MovieDetail(page, src, history, cat.movies, onOpen = { movie = it }) { item, fromStart -> playing = Triple(listOf(item), 0, fromStart) }
                     is Show -> ShowDetail(page, src, history) { queue, i -> playing = Triple(queue, i, false) }
                     else -> Box(Modifier.fillMaxSize().background(Hopla.Ground)) {
-                        when {
-                        section == Section.HOME -> HomeScreen(
-                            player, cat, history, numbers, epg, now, previewSound, nav,
-                            onChannel = { liveStart = it; section = Section.LIVE },
-                            onPlay = { playing = Triple(listOf(it), 0, false) },
-                            onMovie = { movie = it }, onShow = { show = it },
-                        )
-                        section == Section.LIVE -> key(liveStart) {
-                            LiveScreen(player, cat.live, prefs, history, epg, now, previewSound, liveStart, nav,
-                                // Replay from the start of the programme, as long as it has lasted so far (plus a margin).
-                                replayUrl = { ch, prog ->
-                                    val minutes = ((System.currentTimeMillis() - prog.start) / 60_000L).toInt() + 10
-                                    src.xtream?.timeshift(ch, prog.start, minutes.coerceAtLeast(10), account?.zone.orEmpty())
-                                },
-                                onFull = { watching = it })
-                        }
-                        section == Section.GUIDE -> GuideScreen(player, cat.live, numbers, history, epg, now, previewSound, nav) { ch -> liveStart = ch; section = Section.LIVE }
-                        section == Section.MOVIES -> movieTiles.let { list ->
-                            if (list == null) Loading() else saved.SaveableStateProvider("movies") {
-                                VodHub(list, remember(list) { list.filter { it.progress > 0f } }, prefs, history, "gm:", "sortMovies", "Rechercher un film", spotOf = { t ->
-                                    val info = src.movieInfo(t.key.removePrefix("m:"))
-                                    Spot(info.backdrop, info.plot, info.genre, fmtDuration(info.duration))
-                                }, nav = nav) { t -> movie = moviesById[t.key.removePrefix("m:")] }
-                        }
-                    }
-                    section == Section.SHOWS -> showTiles.let { list ->
-                        val resumeIds = remember(cat, playing == null) { history.resume().map { it.showId }.toSet() }
-                        if (list == null) Loading() else saved.SaveableStateProvider("shows") {
-                            VodHub(list, remember(list, resumeIds) { list.filter { it.key.removePrefix("s:") in resumeIds } }, prefs, history, "gs:", "sortShows", "Rechercher une série", spotOf = { t ->
-                                showsById[t.key.removePrefix("s:")]?.let { Spot(it.backdrop, it.plot, it.genre, "") }
-                            }, nav = nav) { t -> show = showsById[t.key.removePrefix("s:")] }
-                        }
-                    }
+                        WithTopBar(nav) {
+                            when (section) {
+                                Section.LIVE -> key(liveStart) {
+                                    LiveScreen(player, cat.live, prefs, history, epg, now, liveStart,
+                                        // Replay from the start of the programme, as long as it has lasted so far (plus a margin).
+                                        replayUrl = { ch, prog ->
+                                            val minutes = ((System.currentTimeMillis() - prog.start) / 60_000L).toInt() + 10
+                                            src.xtream?.timeshift(ch, prog.start, minutes.coerceAtLeast(10), account?.zone.orEmpty())
+                                        },
+                                        onFull = { watching = it })
+                                }
+                                Section.HOME -> HomeScreen(
+                                    player, cat, history, numbers, epg, now, previewSound, prefs,
+                                    onChannel = { liveStart = it; section = Section.LIVE },
+                                    // An episode picked up from home comes with the rest of its series, so its end
+                                    // proposes the next episode (it used to play alone and end on "passer le générique").
+                                    onPlay = { p ->
+                                        val sh = showsById[p.showId]
+                                        if (p.showId.isBlank() || sh == null) playing = Triple(listOf(p), 0, false)
+                                        else scope.launch {
+                                            val info = withContext(Dispatchers.IO) { runCatching { src.showInfo(sh.id) }.getOrNull() }
+                                            val queue = info?.let { episodeQueue(sh, it.episodes) }.orEmpty()
+                                            val at = queue.indexOfFirst { it.url == p.url }
+                                            playing = if (at >= 0) Triple(queue, at, false) else Triple(listOf(p), 0, false)
+                                        }
+                                    },
+                                    onMovie = { movie = it }, onShow = { show = it },
+                                )
+                                Section.GUIDE -> GuideScreen(player, cat.live, numbers, history, epg, now, previewSound) { ch -> liveStart = ch; section = Section.LIVE }
+                                Section.MOVIES -> movieTiles.let { list ->
+                                    if (list == null) Loading() else saved.SaveableStateProvider("movies") {
+                                        VodHub(list, remember(list) { list.filter { it.progress > 0f } }, prefs, history, "gm:", "sortMovies", "Rechercher un film", spotOf = { t ->
+                                            val info = src.movieInfo(t.key.removePrefix("m:"))
+                                            Spot(info.backdrop, info.plot, info.genre, fmtDuration(info.duration))
+                                        }) { t -> movie = moviesById[t.key.removePrefix("m:")] }
+                                    }
+                                }
+                                Section.SHOWS -> showTiles.let { list ->
+                                    val resumeIds = remember(cat, playing == null) { history.resume().map { it.showId }.toSet() }
+                                    if (list == null) Loading() else saved.SaveableStateProvider("shows") {
+                                        VodHub(list, remember(list, resumeIds) { list.filter { it.key.removePrefix("s:") in resumeIds } }, prefs, history, "gs:", "sortShows", "Rechercher une série", spotOf = { t ->
+                                            showsById[t.key.removePrefix("s:")]?.let { Spot(it.backdrop, it.plot, it.genre, "") }
+                                        }) { t -> show = showsById[t.key.removePrefix("s:")] }
+                                    }
+                                }
+                                Section.MY_LIST -> MyListScreen(cat, history, numbers, epg, now,
+                                    onChannel = { liveStart = it; section = Section.LIVE }, onMovie = { movie = it }, onShow = { show = it })
+                                Section.SEARCH -> saved.SaveableStateProvider("search") {
+                                    SearchPage(cat, numbers, onChannel = { liveStart = it; section = Section.LIVE }, onMovie = { movie = it }, onShow = { show = it })
+                                }
+                                else -> {}
+                            }
                         }
                     }
                 }

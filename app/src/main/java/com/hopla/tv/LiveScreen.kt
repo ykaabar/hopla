@@ -1,7 +1,6 @@
 package com.hopla.tv
 
 import android.content.SharedPreferences
-import android.view.LayoutInflater
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,10 +9,10 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,9 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,8 +39,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -59,102 +56,98 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-private const val ALL = "Toutes"
-private const val FAVS = "Ma liste"
+private const val ALL = "Toutes les chaînes"
+private const val FAVS = "Mes favoris"
 
+/**
+ * Télé: the channel plays full screen as soon as the tab opens (the last one watched, else the first). Over it, the
+ * bandeau: the top bar, what is on, the category pills and a row of channel cards, every action a visible button.
+ * The bandeau fades after 5 s without a key; then Up/Down change channel, OK or Left/Right bring it back, and Back
+ * brings it back on the top bar (a second Back goes home).
+ */
 @Composable
 fun LiveScreen(
     player: ExoPlayer, channels: List<Channel>, prefs: SharedPreferences, history: History,
-    epg: Epg, now: Long, previewSound: PreviewSound, startAt: Channel?, nav: Nav,
+    epg: Epg, now: Long, startAt: Channel?,
     /** Replay address of a programme on a channel with an archive (Xtream only), else null. */
     replayUrl: (Channel, Programme) -> String? = { _, _ -> null },
     /** Told when full screen starts and ends (the screensaver never covers a programme being watched). */
     onFull: (Boolean) -> Unit = {},
 ) {
     var favs by remember { mutableStateOf(history.favorites().filter { it.startsWith("c:") }.map { it.removePrefix("c:") }.toSet()) }
-    var favGroups by remember { mutableStateOf(history.favorites().filter { it.startsWith("g:") }.map { it.removePrefix("g:") }.toSet()) }
-    // Ma liste first, then every channel, then the pinned categories: the household's few never hide among hundreds.
-    val groups = remember(channels, favGroups) {
-        val all = channels.map { it.group }.filter { it.isNotBlank() }.distinct()
-        listOf(FAVS, ALL) + all.filter { it in favGroups } + all.filterNot { it in favGroups }
-    }
-    var group by remember { mutableStateOf(if (startAt != null) ALL else history.lastGroup?.takeIf { it in groups } ?: ALL) }
-    LaunchedEffect(groups) { if (group !in groups) group = ALL }
-    var query by remember { mutableStateOf("") }
-    // Search keys for every channel, built once off the main thread (tens of thousands of names).
-    val keys by produceState<List<Pair<Channel, String>>?>(null, channels) {
-        value = withContext(Dispatchers.Default) { channels.map { it to searchKey(it.name) } }
-    }
-    val found by produceState<List<Channel>?>(null, query, keys) {
-        val k = keys ?: return@produceState
-        delay(200)
-        value = withContext(Dispatchers.Default) { searchIn(k, query, limit = 300) }
-    }
-    val searching = isSearching(query)
-    val byGroup = remember(channels, group, favs) {
-        when (group) {
-            ALL -> channels
-            FAVS -> channels.filter { it.url in favs }
-            else -> channels.filter { it.group == group }
+    var homeUrl by remember { mutableStateOf(history.homeChannel) }
+    // Categories put first: "gl:" (shared with the guide), and "g:" from the earlier Télé screen.
+    var pinned by remember { mutableStateOf(history.favorites().filter { it.startsWith("gl:") || it.startsWith("g:") }.map { it.substringAfter(':') }.toSet()) }
+    val counts by produceState<List<Pair<String, Int>>?>(null, channels) {
+        value = withContext(Dispatchers.Default) {
+            val m = LinkedHashMap<String, Int>()
+            for (ch in channels) if (ch.group.isNotBlank()) m[ch.group] = (m[ch.group] ?: 0) + 1
+            m.entries.map { it.key to it.value }
         }
     }
-    val shown = if (searching) found.orEmpty() else byGroup
-    val lastUrl = remember { startAt?.url ?: history.lastChannel }
+    val hasFavs = favs.isNotEmpty()
+    // "Mes favoris" first, then every channel (to zap through all of them), then the categories.
+    val groups = remember(counts, pinned, hasFavs) {
+        val all = counts.orEmpty().map { it.first }
+        (if (hasFavs) listOf(FAVS, ALL) else listOf(ALL)) + all.filter { it in pinned } + all.filterNot { it in pinned }
+    }
+    var group by remember { mutableStateOf(if (startAt != null) ALL else history.lastGroup?.takeIf { it != "Toutes" && it != "Ma liste" } ?: if (hasFavs) FAVS else ALL) }
+    LaunchedEffect(groups) { if (counts != null && group !in groups) group = ALL }
+    // The channels of the category, worked out in the background (tens of thousands on some playlists); the focus
+    // passing over the pills changes it, so after a beat.
+    val shown by produceState(emptyList<Channel>(), channels, group, favs) {
+        if (value.isNotEmpty()) delay(250)
+        value = withContext(Dispatchers.Default) {
+            when (group) {
+                ALL -> channels
+                FAVS -> channels.filter { it.url in favs }
+                else -> channels.filter { it.group == group }
+            }
+        }
+    }
     // Channel numbers follow the playlist order, like a TV remote.
     val numbers = remember(channels) { HashMap<Channel, Int>().apply { channels.forEachIndexed { i, ch -> putIfAbsent(ch, i + 1) } } }
     var current by remember { mutableStateOf<Channel?>(null) }
-    // A new list (category, search) lands on the channel playing when it is in it, else on the one we came in on.
-    var index by remember(shown) { mutableIntStateOf(shown.indexOfFirst { it.url == (current?.url ?: lastUrl) }.coerceAtLeast(0)) }
-    // The channel watched just before this one: Left twice in full screen goes back to it.
+    val index = remember(shown, current) { shown.indexOfFirst { it.url == current?.url } }
+    // The channel watched just before this one, one button away in the bandeau.
     var previous by remember { mutableStateOf<Channel?>(null) }
-    var watched by remember { mutableStateOf<Channel?>(null) }
-    var lastLeft by remember { mutableStateOf(0L) }
     // Digits typed on the remote ("12"), zapped to a beat after the last one.
     var digits by remember { mutableStateOf("") }
     // The programme being replayed from its start, null when the channel is live.
     var replay by remember { mutableStateOf<Programme?>(null) }
-    var full by remember { mutableStateOf(channels.isNotEmpty()) }
-    var rail by remember { mutableStateOf(false) }
-    val railFocus = remember { FocusRequester() }
-    var sheet by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
-    var bannerKey by remember { mutableIntStateOf(0) }
-    var banner by remember { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf(false) }
+    var browsing by remember { mutableStateOf(false) }
+    var bandeau by remember { mutableStateOf(true) }
+    // The name and the channels above and below, for a few seconds after a zap with the bandeau hidden.
+    var zapped by remember { mutableIntStateOf(0) }
+    var peek by remember { mutableStateOf(false) }
+    var hint by remember { mutableStateOf(false) }
+    // When the last key was pressed: a plain holder, a state write per key would recompose the screen each time.
+    val lastKey = remember { longArrayOf(android.os.SystemClock.uptimeMillis()) }
+    // Bumped to put the focus on the current channel's card.
+    var toCard by remember { mutableIntStateOf(1) }
 
-    val listState = rememberLazyListState(index)
-    val rowFocus = remember { FocusRequester() }
+    val bar = LocalBar.current
+    val cards = rememberLazyListState()
+    val cardFocus = remember { FocusRequester() }
+    val pill = remember { FocusRequester() }
     val fullFocus = remember { FocusRequester() }
-    val menu = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
-    fun toList() = scope.launch { listState.scrollToItem(index); rowFocus.focusSoon(); full = false }
-
-    fun toggleFavorite(ch: Channel) {
-        val added = history.toggleFavorite("c:" + ch.url)
-        favs = if (added) favs + ch.url else favs - ch.url
-        notice = if (added) "${ch.name} ajoutée à Ma liste" else "${ch.name} retirée de Ma liste"
-    }
-
-    fun toggleGroup(g: String) {
-        if (g == ALL || g == FAVS) return
-        val added = history.toggleFavorite("g:$g")
-        favGroups = if (added) favGroups + g else favGroups - g
-        notice = if (added) "${groupLabel(g)} épinglée en haut" else "${groupLabel(g)} n'est plus épinglée"
-    }
 
     fun play(ch: Channel) {
         if (ch == current) return
+        current?.let { previous = it }
         current = ch
         replay = null
         history.addChannel(ch.url)
@@ -167,11 +160,39 @@ fun LiveScreen(
         player.play()
     }
 
-    /** Straight to [ch]: through the list when it is in it (so Up/Down carry on from there), else on its own. */
+    /** Straight to [ch]; outside the current category, the list becomes every channel so Up/Down carry on from it. */
     fun jumpTo(ch: Channel) {
-        val i = shown.indexOf(ch)
-        if (i >= 0) { index = i; play(ch) } else { query = ""; group = ALL; play(ch) }
-        bannerKey++
+        if (shown.none { it.url == ch.url }) group = ALL
+        play(ch)
+        zapped++
+    }
+
+    fun zap(step: Int) {
+        if (shown.isEmpty()) return
+        val i = if (index < 0) 0 else (index + step + shown.size) % shown.size
+        play(shown[i])
+        zapped++
+    }
+
+    fun open(toBar: Boolean) {
+        lastKey[0] = android.os.SystemClock.uptimeMillis()
+        bandeau = true
+        if (toBar && bar != null) bar.focusTab++ else toCard++
+    }
+
+    fun toggleFavorite(ch: Channel) {
+        val added = history.toggleFavorite("c:" + ch.url)
+        favs = if (added) favs + ch.url else favs - ch.url
+        notice = if (added) "${ch.name} ajoutée aux favoris" else "${ch.name} retirée des favoris"
+    }
+
+    fun pin(g: String) {
+        if (g == ALL || g == FAVS) return
+        val on = g in pinned
+        if (on) { if (history.favorites().contains("g:$g")) history.toggleFavorite("g:$g"); if (history.favorites().contains("gl:$g")) history.toggleFavorite("gl:$g") }
+        else history.toggleFavorite("gl:$g")
+        pinned = if (on) pinned - g else pinned + g
+        notice = if (on) "${groupLabel(g)} : retirée du début" else "${groupLabel(g)} : mise en premier"
     }
 
     fun restart(ch: Channel) {
@@ -182,7 +203,6 @@ fun LiveScreen(
         player.setMediaItem(MediaItem.fromUri(url))
         player.prepare()
         player.play()
-        bannerKey++
     }
 
     fun backToLive(ch: Channel) {
@@ -191,23 +211,15 @@ fun LiveScreen(
         player.setMediaItem(MediaItem.fromUri(ch.url))
         player.prepare()
         player.play()
-        bannerKey++
     }
 
-    fun zap(step: Int) {
-        if (shown.isEmpty()) return
-        index = (index + step + shown.size) % shown.size
-        play(shown[index])
-        bannerKey++
+    // The last channel watched, else the first real one (not a "### FRANCE ###" separator).
+    LaunchedEffect(Unit) {
+        val last = startAt ?: history.lastChannel?.let { u -> channels.firstOrNull { it.url == u } }
+        (last ?: channels.firstOrNull { !isSeparator(it.name) } ?: channels.firstOrNull())?.let(::play)
     }
-
-    // Preview follows the focus, after a short pause so scrolling through the list stays smooth.
-    LaunchedEffect(index, shown) {
-        delay(if (full) 0 else 450)
-        shown.getOrNull(index)?.let(::play)
-    }
-    // Full screen always has sound; the preview follows the household's setting, restarting on each channel.
-    LaunchedEffect(full, current, previewSound) { if (full) player.volume = 1f else player.previewVolume(previewSound) }
+    // Full screen always has sound.
+    LaunchedEffect(current) { player.volume = 1f }
     // A stream that never starts shows a clear message instead of a black, frozen screen.
     LaunchedEffect(current) {
         delay(10_000)
@@ -221,19 +233,14 @@ fun LiveScreen(
         player.addListener(l)
         onDispose { player.removeListener(l) }
     }
-    LaunchedEffect(bannerKey, rail) {
-        banner = true
-        if (rail) return@LaunchedEffect // the caption stays while the actions are open
-        delay(5_000)
-        banner = false
-    }
-    LaunchedEffect(notice) { if (notice != null) { delay(2_500); notice = null } }
-    LaunchedEffect(full) { onFull(full) }
+    LaunchedEffect(Unit) { onFull(true) }
     DisposableEffect(Unit) { onDispose { onFull(false) } }
-    // Previews flown over in the list don't count for "previous": only what was watched full screen.
-    LaunchedEffect(full, current) {
-        val c = current ?: return@LaunchedEffect
-        if (full && c != watched) { if (watched != null) previous = watched; watched = c }
+    LaunchedEffect(notice) { if (notice != null) { delay(2_500); notice = null } }
+    LaunchedEffect(zapped) {
+        if (zapped == 0) return@LaunchedEffect
+        peek = true
+        delay(4_000)
+        peek = false
     }
     LaunchedEffect(digits) {
         if (digits.isEmpty()) return@LaunchedEffect
@@ -243,143 +250,185 @@ fun LiveScreen(
         // Number n is the n-th channel of the playlist (see numbers).
         channels.getOrNull(n - 1)?.let(::jumpTo) ?: run { notice = "Pas de chaîne n° $n" }
     }
-    LaunchedEffect(full, sheet, rail) {
-        listState.scrollToItem(index)
-        // Retried: a lost request left the focus on the hidden list, where Back opened an invisible menu (stuck).
-        if (full) { if (rail) railFocus.focusSoon() else if (!sheet) fullFocus.focusSoon() } else { rail = false; rowFocus.focusSoon() }
-    }
-
-    // Full screen owns Back wherever the focus happens to be: close the sheet, then hide the banner, then leave.
-    val fullBack = Modifier.onPreviewKeyEvent {
-        if (!full || it.key != Key.Back) return@onPreviewKeyEvent false
-        if (it.type == KeyEventType.KeyUp) when {
-            sheet -> sheet = false
-            rail -> rail = false
-            banner -> banner = false
-            else -> toList()
+    // The bandeau fades 5 s after the last key, unless the household is in the languages or the categories.
+    LaunchedEffect(bandeau, sheet, browsing) {
+        if (!bandeau || sheet || browsing) return@LaunchedEffect
+        while (true) {
+            delay(500)
+            if (android.os.SystemClock.uptimeMillis() - lastKey[0] > 5_000) { bandeau = false; break }
         }
-        true
+    }
+    // Hidden: the focus goes to the picture (Up/Down zap). The one line of help, the first three times only.
+    LaunchedEffect(bandeau) {
+        if (bandeau) return@LaunchedEffect
+        fullFocus.focusSoon()
+        val n = prefs.getInt("zapHint", 0)
+        if (n < 3) {
+            prefs.edit().putInt("zapHint", n + 1).apply()
+            hint = true
+            delay(5_000)
+            hint = false
+        }
+    }
+    // Also once the first list arrives (it is worked out in the background), so the very first focus is not lost.
+    LaunchedEffect(toCard, shown.isNotEmpty()) {
+        if (toCard == 0 || !bandeau || shown.isEmpty()) return@LaunchedEffect
+        runCatching { cards.scrollToItem(index.coerceAtLeast(0)) }
+        cardFocus.focusSoon()
     }
 
-    // The focused channel's own colour glows softly behind its preview (white or grey logos give none).
-    val mood = rememberMood(if (full) "" else shown.getOrNull(index)?.logo.orEmpty())
-    Pivot(0.45f) { Box(Modifier.fillMaxSize().then(fullBack).background(Hopla.Ground).glow(mood, 0.72f, 0.3f, radius = 0.55f)) {
-        Row(Modifier.fillMaxSize().padding(18.dp).graphicsLayer { alpha = if (full) 0f else 1f }) {
-            SideMenu(nav, query, { query = it }, "Rechercher une chaîne", groups, group, { group = it }, menu,
-                toContent = { scope.launch { listState.scrollToItem(index); rowFocus.focusSoon() } },
-                pinned = favGroups, onPin = ::toggleGroup)
-            Spacer(Modifier.width(18.dp))
-            Column(
-                Modifier.width(315.dp).fillMaxHeight().clip(RoundedCornerShape(21.dp)).background(Hopla.Glass)
-                    .padding(horizontal = 13.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.Bottom) {
-                    Text(if (searching) "« ${query.trim()} »" else groupLabel(group), Modifier.weight(1f), color = Hopla.Text, fontFamily = Hopla.Display,
-                        fontWeight = FontWeight.ExtraBold, fontSize = 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${shown.size} chaînes", color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 12.sp)
-                }
-                if (searching && found != null && shown.isEmpty()) Text("Aucune chaîne ne correspond.", Modifier.padding(6.dp), color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 12.sp)
-                if (!searching && group == FAVS && shown.isEmpty()) Text("Ma liste est vide : un appui long sur OK sur une chaîne l'y ajoute.", Modifier.padding(6.dp),
-                    color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 12.sp)
-                Spacer(Modifier.height(6.dp))
-                LazyColumn(
-                    Modifier.onPreviewKeyEvent {
-                        // Back in a long list opens the menu (categories, search); Left gets there by itself.
-                        if (it.key == Key.Back) { if (it.type == KeyEventType.KeyUp) menu.requestFocus(); true } else false
-                    },
-                    state = listState, verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    itemsIndexed(shown) { i, ch ->
-                        ChannelRow(
-                            number = numbers[ch] ?: 0, channel = ch, programme = epg.now(ch, now), now = now, favorite = ch.url in favs,
-                            showGroup = searching || group == ALL || group == FAVS,
-                            modifier = if (i == index) Modifier.focusRequester(rowFocus) else Modifier,
-                            onFocus = { index = i },
-                            onClick = { index = i; play(ch); full = true; bannerKey++ },
-                            onFavorite = { toggleFavorite(ch) },
-                        )
+    // Wherever the focus is: note the key (the bandeau stays while it is used), digits and the channel keys zap.
+    val keys = Modifier.onPreviewKeyEvent {
+        lastKey[0] = android.os.SystemClock.uptimeMillis()
+        if (browsing) return@onPreviewKeyEvent false
+        if (sheet && it.key == Key.Back) { if (it.type == KeyEventType.KeyUp) { sheet = false; toCard++ }; return@onPreviewKeyEvent true }
+        if (it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        digitOf(it.key)?.let { d -> if (digits.length < 4) digits += d; return@onPreviewKeyEvent true }
+        when (it.key) {
+            Key.ChannelUp -> { zap(-1); true }
+            Key.ChannelDown -> { zap(1); true }
+            else -> false
+        }
+    }
+
+    // The channel's own colour glows softly from the bottom of the picture under the bandeau.
+    val mood = rememberMood(current?.logo.orEmpty())
+    HideTopBar(!bandeau || browsing)
+    Box(Modifier.fillMaxSize().then(keys).background(Color.Black)) {
+        // Full screen keeps the TV awake (no screensaver mid-match).
+        PlayerSurface(player, full = true, Modifier.fillMaxSize()) { it.keepScreenOn = true }
+        if (problem == null) BufferingRing(player, Modifier.align(Alignment.Center), current?.logo.orEmpty())
+        problem?.let {
+            Text(it, Modifier.align(Alignment.Center).clip(CircleShape).background(Hopla.Glass).padding(horizontal = 18.dp, vertical = 9.dp),
+                color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        }
+
+        // Bandeau hidden: the picture itself takes the keys.
+        Box(
+            Modifier.fillMaxSize()
+                .onKeyEvent {
+                    val ok = it.key == Key.DirectionCenter || it.key == Key.Enter || it.key == Key.NumPadEnter
+                    if (it.type == KeyEventType.KeyUp) {
+                        when {
+                            ok -> open(toBar = false)
+                            it.key == Key.Back -> open(toBar = true)
+                            else -> return@onKeyEvent false
+                        }
+                        return@onKeyEvent true
+                    }
+                    if (it.type != KeyEventType.KeyDown) return@onKeyEvent false
+                    when (it.key) {
+                        Key.DirectionUp -> { zap(-1); true }
+                        Key.DirectionDown -> { zap(1); true }
+                        Key.DirectionLeft, Key.DirectionRight -> { open(toBar = false); true }
+                        Key.Menu -> { current?.let(::toggleFavorite); true }
+                        else -> ok || it.key == Key.Back
                     }
                 }
+                .focusRequester(fullFocus).focusProperties { canFocus = !bandeau && !browsing }.focusable(),
+        ) {
+            AnimatedVisibility(peek && !bandeau, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
+                current?.let { ch ->
+                    val n = shown.size
+                    val prev = if (n > 1 && index >= 0) shown[(index - 1 + n) % n] else null
+                    val next = if (n > 1 && index >= 0) shown[(index + 1) % n] else null
+                    LiveFrame(numbers[ch] ?: 0, ch, prev?.let { (numbers[it] ?: 0) to it }, next?.let { (numbers[it] ?: 0) to it }, epg, now,
+                        groupLabel(group), index + 1, n, replay, null)
+                }
             }
+            if (hint && !bandeau) Text("Haut et Bas changent de chaîne", Modifier.align(Alignment.TopCenter).padding(top = 150.dp).clip(CircleShape)
+                .background(Hopla.Ground.copy(alpha = 0.75f)).padding(horizontal = 18.dp, vertical = 9.dp),
+                color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
         }
 
-        val videoShape = RoundedCornerShape(if (full) 0.dp else 21.dp)
-        val videoModifier = if (full) Modifier.fillMaxSize()
-        else Modifier.padding(start = 435.dp, top = 18.dp, end = 27.dp).fillMaxWidth().aspectRatio(16f / 9f).shadow(18.dp, videoShape)
-        Box(videoModifier.clip(videoShape).background(Color.Black)) {
-            // Full screen keeps the TV awake (no screensaver mid-match); the muted preview does not.
-            PlayerSurface(player, full, Modifier.fillMaxSize()) { it.keepScreenOn = full }
-            if (!full) LivePill(Modifier.padding(12.dp))
-            if (problem == null) BufferingRing(player, Modifier.align(Alignment.Center), current?.logo.orEmpty())
-            problem?.let {
-                Text(it, Modifier.align(Alignment.Center).clip(CircleShape).background(Hopla.Glass).padding(horizontal = 18.dp, vertical = 9.dp),
-                    color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            }
-        }
-
-        if (!full) shown.getOrNull(index)?.let { ch -> NowPanel(ch, numbers[ch] ?: 0, epg, now) }
-
-        if (full) {
-            Box(
-                Modifier.fillMaxSize()
-                    .onKeyEvent {
-                        // Back is handled by fullBack on the screen's root.
-                        if (sheet || it.type != KeyEventType.KeyDown) return@onKeyEvent false
-                        // Inside the actions rail the arrows move between its buttons; Left closes it.
-                        if (rail) return@onKeyEvent if (it.key == Key.DirectionLeft) { rail = false; true } else false
-                        digitOf(it.key)?.let { d -> if (digits.length < 4) digits += d; return@onKeyEvent true }
-                        when (it.key) {
-                            Key.DirectionUp, Key.ChannelUp -> { zap(-1); true }
-                            Key.DirectionDown, Key.ChannelDown -> { zap(1); true }
-                            // OK opens the channel list on the current channel: the list is never more than a press away.
-                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { toList(); true }
-                            Key.Menu -> { current?.let(::toggleFavorite); true }
-                            Key.DirectionRight -> { rail = true; bannerKey++; true }
-                            Key.DirectionLeft -> {
-                                // Twice quickly: back to the channel watched just before, like the remote's "last" key.
-                                val t = android.os.SystemClock.uptimeMillis()
-                                val back = previous
-                                if (t - lastLeft < 600 && back != null) { lastLeft = 0; jumpTo(back) } else { lastLeft = t; bannerKey++ }
-                                true
+        if (bandeau) current?.let { ch ->
+            val prog = epg.now(ch, now)
+            val after = epg.next(ch, now)
+            val fav = ch.url in favs
+            // Dark at the top (under the bar) and at the bottom (under the words), the picture clear in between.
+            Box(Modifier.fillMaxWidth().height(130.dp).background(Brush.verticalGradient(listOf(Hopla.Ground.copy(alpha = 0.9f), Color.Transparent))))
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(320.dp)
+                .background(Brush.verticalGradient(0f to Color.Transparent, 0.42f to Hopla.Ground.copy(alpha = 0.92f), 1f to Hopla.Ground))
+                .glow(mood, 0.15f, 1f, radius = 0.5f, strength = 0.4f))
+            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 36.dp, end = 36.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(45.dp).clip(RoundedCornerShape(12.dp)).background(Hopla.Ground.copy(alpha = 0.7f)), contentAlignment = Alignment.Center) {
+                        Text("${numbers[ch] ?: ""}", color = Hopla.Text, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = if ((numbers[ch] ?: 0) > 999) 15.sp else 22.sp)
+                    }
+                    Spacer(Modifier.width(13.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(ch.name, color = Hopla.Text, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 25.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val line = when {
+                            replay != null -> "Replay depuis ${hhmm(replay!!.start)} · ${replay!!.title}"
+                            prog != null -> "${prog.title} · jusqu'à ${hhmm(prog.stop)}" + (after?.let { " · ensuite ${it.title}" } ?: "")
+                            else -> groupLabel(ch.group)
+                        }
+                        Text(line, color = Hopla.Text.copy(alpha = 0.85f), fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ActionPill(Icons.Star, "Favori", { toggleFavorite(ch) }, engaged = fav)
+                        // Replay: only where the panel keeps an archive and the guide says when the programme began.
+                        if (ch.archive > 0 && prog != null) {
+                            if (replay == null) ActionPill(Icons.Restart, "Depuis le début", { restart(ch) })
+                            else ActionPill(Icons.Tv, "Retour au direct", { backToLive(ch) }, engaged = true)
+                        }
+                        ActionPill(Icons.Lang, "Langues", { sheet = true })
+                        // The home screen's big picture: this channel, whatever was watched last.
+                        val atHome = homeUrl == ch.url
+                        ActionPill(Icons.Home, "À l'accueil", {
+                            history.homeChannel = if (atHome) null else ch.url
+                            homeUrl = history.homeChannel
+                            notice = if (atHome) "L'accueil montre de nouveau la dernière chaîne regardée" else "${ch.name} sera sur l'accueil"
+                        }, engaged = atHome)
+                        previous?.takeIf { it != ch }?.let { p -> ActionPill(Icons.Restart, p.name.take(14), { jumpTo(p) }) }
+                    }
+                }
+                CategoryRow(groups, group, pinned + FAVS, counts?.size ?: 0, onFocusGroup = { group = it }, onEnter = { toCard++ },
+                    onAll = { browsing = true }, focus = pill)
+                // Up from the cards goes to the pill of this category, never left to chance.
+                LazyRow(Modifier.onPreviewKeyEvent {
+                    if (it.key != Key.DirectionUp) return@onPreviewKeyEvent false
+                    if (it.type == KeyEventType.KeyDown) scope.launch { pill.focusSoon() }
+                    true
+                }, state = cards, horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
+                    items(shown.size) { i ->
+                        val c = shown[i]
+                        val playing = c.url == ch.url
+                        FocusCard(
+                            onClick = { play(c) }, shape = RoundedCornerShape(13.dp), tile = if (playing) Color.White else Color.White.copy(alpha = 0.1f),
+                            modifier = (if (i == index.coerceAtLeast(0)) Modifier.focusRequester(cardFocus) else Modifier)
+                                .then(favoriteKeys { toggleFavorite(c) }).width(if (playing) 228.dp else 208.dp).height(76.dp),
+                        ) { _ ->
+                            Row(Modifier.fillMaxSize().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            // The logo first: recognised before the name is read.
+                            Box(Modifier.width(52.dp).height(38.dp).clip(RoundedCornerShape(9.dp)).background(Hopla.LogoTile), contentAlignment = Alignment.Center) {
+                                Img(c.logo, Modifier.padding(4.dp).fillMaxSize(), ContentScale.Fit, fallback = initials(c.name), fallbackSize = 12.sp)
                             }
-                            else -> false
+                            Column(Modifier.padding(horizontal = 10.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (c.url in favs) Icon(Icons.Star, "Favori", Modifier.padding(end = 4.dp).size(11.dp), tint = if (playing) Color(0xFF8A6A12) else Hopla.Accent)
+                                    Text("${numbers[c] ?: ""}" + if (playing) " · en cours" else "", color = if (playing) Color(0xFF6B5A2A) else Hopla.TextDim,
+                                        fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                                }
+                                Text(c.name, color = if (playing) Hopla.Ground else Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(epg.now(c, now)?.title ?: groupLabel(c.group), color = if (playing) Color(0xFF3B3F4A) else Hopla.TextDim, fontFamily = Hopla.Body,
+                                    fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            }
                         }
                     }
-                    .focusRequester(fullFocus).focusable(),
-            ) {
-                AnimatedVisibility(banner && !sheet, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
-                    current?.let { ch ->
-                        val n = shown.size
-                        val prev = if (n > 1) shown[(index - 1 + n) % n] else null
-                        val next = if (n > 1) shown[(index + 1) % n] else null
-                        LiveFrame(numbers[ch] ?: 0, ch, prev?.let { (numbers[it] ?: 0) to it }, next?.let { (numbers[it] ?: 0) to it }, epg, now,
-                            if (searching) "« ${query.trim()} »" else groupLabel(group), index + 1, n, replay, previous?.name)
-                    }
-                }
-                if (rail && !sheet) Column(Modifier.align(Alignment.CenterEnd).padding(end = 34.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    val fav = current?.url in favs
-                    RailButton(Icons.Star, if (fav) "Favori" else "Ajouter", { current?.let(::toggleFavorite) }, Modifier.focusRequester(railFocus), engaged = fav)
-                    // Replay: only where the panel keeps an archive and the guide says when the programme began.
-                    current?.takeIf { it.archive > 0 && epg.now(it, now) != null }?.let { ch ->
-                        if (replay == null) RailButton(Icons.Restart, "Depuis le début", { rail = false; restart(ch) })
-                        else RailButton(Icons.Tv, "Retour au direct", { rail = false; backToLive(ch) }, engaged = true)
-                    }
-                    RailButton(Icons.Lang, "Langues", { rail = false; sheet = true })
-                    RailButton(Icons.List, "Chaînes", { rail = false; toList() })
-                }
-                if (sheet) LanguageSheet(player, prefs, Modifier.align(Alignment.CenterEnd)) {
-                    current?.let { ch ->
-                        val fav = ch.url in favs
-                        SheetOption(if (fav) "Retirer des favoris" else "Ajouter aux favoris", fav, Modifier) { toggleFavorite(ch) }
-                    }
                 }
             }
         }
 
-        if (full && digits.isNotEmpty()) {
+        if (sheet) LanguageSheet(player, prefs, Modifier.align(Alignment.CenterEnd))
+
+        if (digits.isNotEmpty()) {
             val n = digits.toIntOrNull()
-            Column(Modifier.align(Alignment.TopEnd).padding(top = 60.dp, end = 40.dp).clip(RoundedCornerShape(18.dp)).background(Hopla.Ground.copy(alpha = 0.8f))
+            Column(Modifier.align(Alignment.TopEnd).padding(top = 80.dp, end = 40.dp).clip(RoundedCornerShape(18.dp)).background(Hopla.Ground.copy(alpha = 0.8f))
                 .padding(horizontal = 22.dp, vertical = 12.dp), horizontalAlignment = Alignment.End) {
                 Text(digits.padEnd(3, '_').toList().joinToString(" "), color = Hopla.Accent, fontFamily = Hopla.Display,
                     fontWeight = FontWeight.ExtraBold, fontSize = 40.sp)
@@ -389,87 +438,14 @@ fun LiveScreen(
         }
 
         notice?.let {
-            Text(it, Modifier.align(Alignment.TopCenter).padding(top = 24.dp).clip(CircleShape).background(Hopla.Accent)
+            Text(it, Modifier.align(Alignment.TopCenter).padding(top = 80.dp).clip(CircleShape).background(Hopla.Accent)
                 .padding(horizontal = 18.dp, vertical = 9.dp), color = Hopla.OnAccent, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 13.sp)
         }
-    } }
-}
 
-/** What's on, under the preview: the programme when the guide knows it, else the channel. */
-@Composable
-private fun NowPanel(ch: Channel, number: Int, epg: Epg, now: Long) {
-    val prog = epg.now(ch, now)
-    Column(Modifier.padding(start = 435.dp, top = 312.dp, end = 27.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text(listOf("Canal $number", if (prog != null) ch.name else groupLabel(ch.group)).filter { it.isNotBlank() }.joinToString(" · "),
-            color = Hopla.TextDim, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(prog?.title ?: ch.name, color = Hopla.Text, fontFamily = Hopla.Display, fontWeight = FontWeight.ExtraBold, fontSize = 28.sp,
-            lineHeight = 30.sp, maxLines = if (prog != null) 1 else 2, overflow = TextOverflow.Ellipsis)
-        if (prog != null) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("${hhmm(prog.start)} – ${hhmm(prog.stop)}", color = Hopla.TextDim, fontFamily = Hopla.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                Spacer(Modifier.width(10.dp))
-                Progress(prog.progress(now), Modifier.weight(1f))
-            }
-            if (prog.desc.isNotBlank()) Text(prog.desc, color = Hopla.Text.copy(alpha = 0.8f), fontFamily = Hopla.Body, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            // The free space under the preview tells what comes next on this channel.
-            epg.upcoming(ch, now).forEach { p ->
-                Row(Modifier.padding(top = 2.dp)) {
-                    Text(hhmm(p.start), Modifier.width(52.dp), color = Hopla.TextDim, fontFamily = Hopla.Display, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    Text(p.title, color = Hopla.Text, fontFamily = Hopla.Body, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-        Text("OK : plein écran  ·  Gauche : menu  ·  Appui long OK : favori", color = Hopla.TextDim, fontFamily = Hopla.Body, fontSize = 12.sp)
-    }
-}
-
-@Composable
-private fun ChannelRow(
-    number: Int, channel: Channel, programme: Programme?, now: Long, favorite: Boolean, showGroup: Boolean,
-    modifier: Modifier, onFocus: () -> Unit, onClick: () -> Unit, onFavorite: () -> Unit,
-) {
-    val keys = favoriteKeys(onFavorite)
-    FocusRow(onClick = onClick, onFocus = onFocus, modifier = modifier.then(keys).fillMaxWidth().height(51.dp).padding(horizontal = 2.dp)) { focused ->
-        Text("$number", Modifier.width(34.dp).padding(start = 8.dp), color = if (focused) Hopla.OnAccent else Hopla.TextDim,
-            fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-        Box(
-            Modifier.width(44.dp).height(33.dp).clip(RoundedCornerShape(9.dp))
-                .background(if (focused) Hopla.OnAccent.copy(alpha = 0.85f) else Hopla.LogoTile),
-            contentAlignment = Alignment.Center,
-        ) {
-            Img(channel.logo, Modifier.padding(4.dp).fillMaxSize(), ContentScale.Fit, fallback = initials(channel.name))
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (favorite) {
-                    Icon(Icons.Star, "Favori", Modifier.size(11.dp), tint = if (focused) Hopla.OnAccent else Hopla.Accent)
-                    Spacer(Modifier.width(4.dp))
-                }
-                Text(channel.name, Modifier.weight(1f, fill = false), color = if (focused) Hopla.OnAccent else Hopla.Text, fontFamily = Hopla.Body,
-                    fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                // This channel keeps a replay: the programme can be watched again from its start.
-                if (channel.archive > 0) Icon(Icons.Restart, "Replay", Modifier.padding(start = 5.dp).size(11.dp), tint = if (focused) Hopla.OnAccentDim else Hopla.TextDim)
-            }
-            val sub = programme?.title ?: if (showGroup) groupLabel(channel.group) else ""
-            if (sub.isNotBlank()) Text(sub, color = if (focused) Hopla.OnAccentDim else Hopla.TextDim,
-                fontFamily = Hopla.Body, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (programme != null) Progress(programme.progress(now), Modifier.padding(top = 3.dp).width(110.dp),
-                track = if (focused) Hopla.OnAccent.copy(alpha = 0.2f) else Color(0x33FFFFFF))
-        }
-        Spacer(Modifier.width(10.dp))
-    }
-}
-
-@Composable
-private fun LivePill(modifier: Modifier) {
-    Row(
-        modifier.clip(CircleShape).background(Hopla.Ground.copy(alpha = 0.6f)).padding(horizontal = 9.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Box(Modifier.size(6.dp).clip(CircleShape).background(Hopla.Live))
-        Text("EN DIRECT", color = Hopla.Text, fontFamily = Hopla.Body, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.4.sp)
+        if (browsing) AllCategories("Catégories de chaînes", "chaînes", "Retour à la télé", counts.orEmpty(), pinned, group,
+            onOpen = { g -> group = g; browsing = false; open(toBar = false) },
+            onPin = ::pin,
+            onBack = { g -> if (g != null) group = g; browsing = false; lastKey[0] = android.os.SystemClock.uptimeMillis(); scope.launch { pill.focusSoon() } })
     }
 }
 
@@ -528,9 +504,6 @@ private fun LiveFrame(
             } else if (channel.group.isNotBlank()) {
                 Text(groupLabel(channel.group), Modifier.padding(top = 4.dp), color = Color.White.copy(alpha = 0.75f), fontFamily = Hopla.Body, fontSize = 14.sp)
             }
-            Text("Haut/Bas : chaînes  ·  OK : liste  ·  Droite : actions" + (previous?.let { "  ·  Gauche ×2 : $it" } ?: ""),
-                Modifier.padding(top = 4.dp), color = Color.White.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                fontFamily = Hopla.Body, fontSize = 12.sp)
         }
     }
 }
