@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
@@ -23,6 +24,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -57,9 +59,9 @@ class TopBarFocusTest {
     private fun appFrame(r: androidx.compose.ui.focus.FocusRequester): Modifier =
         Modifier.focusRequester(r).focusGroup()
 
-    /** What has the focus after [keys]: its text (merged, so a tab reads as its label), or "no label". */
-    @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
-    private fun focusedAfter(keys: List<Key>, content: @Composable () -> Unit): String {
+    /** [content] in the app's frame, in remote-control mode, on a clock the test moves by hand. */
+    @OptIn(ExperimentalComposeUiApi::class)
+    private fun show(content: @Composable () -> Unit) {
         // The focus diary, printed with the test's output: who moved the focus where.
         FocusLog.on = true
         org.robolectric.shadows.ShadowLog.stream = System.out
@@ -74,16 +76,64 @@ class TopBarFocusTest {
             }
         }
         rule.mainClock.advanceTimeBy(1_500)
+    }
+
+    /**
+     * What has the focus after [keys]: its text (merged, so a tab reads as its label), or "no label". Only for the
+     * home screen, where nothing under the focus is worked out in the background; the others use [walk].
+     */
+    @OptIn(ExperimentalTestApi::class)
+    private fun focusedAfter(keys: List<Key>, content: @Composable () -> Unit): String {
+        show(content)
         keys.forEach { k ->
             rule.onRoot().performKeyInput { pressKey(k) }
-            rule.mainClock.advanceTimeBy(600)
-            // Lists are worked out on background threads: give them real time, then a frame.
-            Thread.sleep(300)
-            rule.mainClock.advanceTimeBy(400)
-            println("TRACE after $k: ${focused()}")
+            rule.mainClock.advanceTimeBy(1_000)
         }
         rule.mainClock.advanceTimeBy(1_000)
         return focused()
+    }
+
+    /**
+     * Presses each key and waits for the focus to reach the text beside it before pressing the next, as someone
+     * looking at the screen does. The lists come from background threads, so how long that takes depends on the
+     * machine: with a fixed pause, a busy CI server pressed the next key before the posters were there, and the
+     * v0.9 release failed on it. [start] has the focus first; [ready] must be on screen too before the first key.
+     * [slowBefore]: the background threads are kept busy for a second from that step on (0 is the first key).
+     */
+    @OptIn(ExperimentalTestApi::class)
+    private fun walk(start: String, ready: String, vararg steps: Pair<Key, String>, slowBefore: Int = -1, content: @Composable () -> Unit) {
+        val route = mutableListOf<String>()
+        show(content)
+        await("at start, focus on \"$start\" with \"$ready\" on screen", route) {
+            focused().contains(start) && rule.onAllNodes(hasText(ready, substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
+        route += "start: ${focused()}"
+        steps.forEachIndexed { i, (key, expected) ->
+            if (i == slowBefore) keepBackgroundBusy(1_000)
+            rule.onRoot().performKeyInput { pressKey(key) }
+            await("step ${i + 1}, focus on \"$expected\"", route) { focused().contains(expected) }
+            route += "${i + 1}: ${focused()}"
+        }
+        // Reached is not enough: nothing may take the focus away afterwards.
+        rule.mainClock.advanceTimeBy(1_000)
+        val expected = steps.lastOrNull()?.second ?: start
+        assertTrue("The focus did not stay on \"$expected\": ${focused()}; route: $route", focused().contains(expected))
+    }
+
+    /** Lets the clock and the background threads run until [done], for ten real seconds at most. */
+    private fun await(what: String, route: List<String>, done: () -> Boolean) {
+        val limit = System.nanoTime() + 10_000_000_000L
+        while (!done()) {
+            assertTrue("Never got there: $what; focus: ${focused()}; route: $route", System.nanoTime() < limit)
+            Thread.sleep(20)
+            rule.mainClock.advanceTimeBy(50)
+        }
+    }
+
+    /** Every thread the screens compute their lists on sleeps for [ms]: a small, busy machine. */
+    @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
+    private fun keepBackgroundBusy(ms: Long) = repeat(maxOf(2, Runtime.getRuntime().availableProcessors())) {
+        kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.Default) { Thread.sleep(ms) }
     }
 
     private fun focused(): String {
@@ -139,84 +189,56 @@ class TopBarFocusTest {
         assertTrue("focus alone switched section: $went", went.isEmpty())
     }
 
-    @Test fun filmsUpReachesThePills() {
-        val focused = focusedAfter(listOf(Key.DirectionUp)) { films() }
-        println("FOCUS films after Up: $focused")
-        assertTrue("Up did not land on the selected pill: $focused", focused.contains("À la une"))
+    // Poster titles read "Film 0", "Film 1"…; "Film " with its space is never the "Films" tab.
+    private fun walkFilms(vararg steps: Pair<Key, String>, slowBefore: Int = -1) =
+        walk("Film ", "Comédie", *steps, slowBefore = slowBefore) { films() }
+
+    private fun walkTele(vararg steps: Pair<Key, String>) = walk("Chaîne 3", "Sport", *steps) {
+        WithTopBar(nav(Section.LIVE)) { LiveScreen(ExoPlayer.Builder(context).build(), channels, prefs, History(prefs), Epg.EMPTY, now, channels[3]) }
     }
 
-    @Test fun filmsUpTwiceReachesFilms() {
-        val focused = focusedAfter(listOf(Key.DirectionUp, Key.DirectionUp)) { films() }
-        println("FOCUS films after Up, Up: $focused")
-        assertTrue("Up did not land on Films: $focused", focused.contains("Films"))
-    }
+    @Test fun filmsUpReachesThePills() = walkFilms(Key.DirectionUp to "À la une")
 
-    @Test fun pillsGoAcrossCategories() {
-        val focused = focusedAfter(listOf(Key.DirectionUp, Key.DirectionRight)) { films() }
-        println("FOCUS films after Up, Right: $focused")
-        assertTrue("Right did not reach the next pill: $focused", focused.contains("Comédie"))
-    }
+    @Test fun filmsUpTwiceReachesFilms() = walkFilms(Key.DirectionUp to "À la une", Key.DirectionUp to "Films")
 
-    @Test fun teleOpensOnTheCurrentChannelCard() {
-        val focused = focusedAfter(emptyList()) {
-            WithTopBar(nav(Section.LIVE)) { LiveScreen(ExoPlayer.Builder(context).build(), channels, prefs, History(prefs), Epg.EMPTY, now, channels[3]) }
-        }
-        println("FOCUS télé at start: $focused")
-        assertTrue("Télé did not start on its channel card: $focused", focused.contains("Chaîne 3"))
-    }
+    @Test fun pillsGoAcrossCategories() = walkFilms(Key.DirectionUp to "À la une", Key.DirectionRight to "Comédie")
 
-    @Test fun teleBackReachesTheBar() {
-        val focused = focusedAfter(listOf(Key.Back)) {
-            WithTopBar(nav(Section.LIVE)) { LiveScreen(ExoPlayer.Builder(context).build(), channels, prefs, History(prefs), Epg.EMPTY, now, channels[3]) }
-        }
-        println("FOCUS télé after Back: $focused")
-        assertTrue("Back did not land on Télé: $focused", focused.contains("Télé"))
-    }
+    @Test fun teleOpensOnTheCurrentChannelCard() = walkTele()
+
+    @Test fun teleBackReachesTheBar() = walkTele(Key.Back to "Télé")
 
     /** Pick a category on the pills, then Down: the posters of that category, not the bar or the pills again. */
-    @Test fun filmsCategoryThenDownReachesPosters() {
-        val focused = focusedAfter(listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionDown)) { films() }
-        println("FOCUS films after Up, Right, Down: $focused")
-        assertTrue("Down from a category did not reach a poster: $focused", focused.contains("Film"))
-    }
+    @Test fun filmsCategoryThenDownReachesPosters() =
+        walkFilms(Key.DirectionUp to "À la une", Key.DirectionRight to "Comédie", Key.DirectionDown to "Film ")
 
-    @Test fun filmsCategoryThenDownTwiceReachesPosters() {
-        val focused = focusedAfter(listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionDown, Key.DirectionDown)) { films() }
-        assertTrue("Down twice from a category did not reach a poster: $focused", focused.contains("Film"))
-    }
+    @Test fun filmsCategoryThenDownTwiceReachesPosters() =
+        walkFilms(Key.DirectionUp to "À la une", Key.DirectionRight to "Comédie", Key.DirectionDown to "Film ", Key.DirectionDown to "Film ")
 
     /** Same on a 720p TV with the system's large text. */
     @Config(qualifiers = "w853dp-h480dp-land-hdpi")
-    @Test fun filmsCategoryThenDownOnASmallScreenWithBigText() {
-        val focused = focusedAfter(listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionDown)) {
+    @Test fun filmsCategoryThenDownOnASmallScreenWithBigText() =
+        walk("Film ", "Comédie", Key.DirectionUp to "À la une", Key.DirectionRight to "Comédie", Key.DirectionDown to "Film ") {
             val d = androidx.compose.ui.platform.LocalDensity.current
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, 1.3f)) { films() }
         }
-        assertTrue("small screen, big text: Down from a category did not reach a poster: $focused", focused.contains("Film"))
-    }
 
     /** In a category, back up from the posters: the sort buttons, then the pill of that category. */
-    @Test fun filmsCategoryPostersBackUpToThePill() {
-        val focused = focusedAfter(listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionDown, Key.DirectionUp, Key.DirectionUp)) { films() }
-        assertTrue("Up from the sort buttons did not reach the category's pill: $focused", focused.contains("Comédie"))
-    }
+    private val thereAndBack = arrayOf(Key.DirectionUp to "À la une", Key.DirectionRight to "Comédie", Key.DirectionDown to "Film ",
+        Key.DirectionUp to "Ajout récent", Key.DirectionUp to "Comédie")
 
-    @Test fun filmsCategoryThenOkReachesPosters() {
-        val focused = focusedAfter(listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionCenter)) { films() }
-        println("FOCUS films after Up, Right, OK: $focused")
-        assertTrue("OK on a category did not reach a poster: $focused", focused.contains("Film"))
-    }
+    @Test fun filmsCategoryPostersBackUpToThePill() = walkFilms(*thereAndBack)
 
-    @Test fun teleCategoryThenDownReachesCards() {
-        val focused = focusedAfter(listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionDown)) {
-            WithTopBar(nav(Section.LIVE)) { LiveScreen(ExoPlayer.Builder(context).build(), channels, prefs, History(prefs), Epg.EMPTY, now, channels[3]) }
-        }
-        println("FOCUS télé after Up, Right, Down: $focused")
-        assertTrue("Down from a category did not reach a channel card: $focused", focused.contains("Chaîne"))
-    }
+    /** The same while the category's posters are slow to come, as on the server that failed the v0.9 release. */
+    @Test fun filmsCategoryPostersBackUpToThePillOnASlowMachine() = walkFilms(*thereAndBack, slowBefore = 1)
+
+    @Test fun filmsCategoryThenOkReachesPosters() =
+        walkFilms(Key.DirectionUp to "À la une", Key.DirectionRight to "Comédie", Key.DirectionCenter to "Film ")
+
+    @Test fun teleCategoryThenDownReachesCards() =
+        walkTele(Key.DirectionUp to "Toutes les chaînes", Key.DirectionRight to "France", Key.DirectionDown to "Chaîne ")
 
     @Test fun backTwiceFromFilmsGoesHome() {
-        focusedAfter(listOf(Key.Back, Key.Back)) { films() }
+        walkFilms(Key.Back to "Films", Key.Back to "Films")
         assertEquals(listOf(Section.HOME), went)
     }
 }
